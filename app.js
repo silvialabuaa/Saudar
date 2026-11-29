@@ -15,7 +15,13 @@ import {
   getFirestore,
   doc,
   getDoc,
-  setDoc
+  setDoc,
+  deleteDoc,
+  collection,
+  query,
+  where,
+  limit,
+  getDocs
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -33,8 +39,95 @@ const db = getFirestore(firebaseApp);
 
 let currentUser = null;
 let userUsername = '';
+let userIsPublic = false;
+let userBio = '';
+let userTop3 = ['', '', ''];
+let userAvatarDataUrl = '';
 let isRegisterMode = false;
 
+// When viewing another user's public profile, viewingProfile holds their snapshot object
+let viewingProfile = null;
+
+// Toast Notification Helper
+const toastBanner = document.getElementById('toast-banner');
+let toastTimer = null;
+
+function showToast(message) {
+  if (!toastBanner) return;
+  clearTimeout(toastTimer);
+  toastBanner.textContent = message;
+  toastBanner.classList.remove('hidden');
+  toastTimer = setTimeout(() => {
+    toastBanner.classList.add('hidden');
+  }, 2400);
+}
+
+// Username Normalization, Deterministic Fallback & Uniqueness
+function sanitizeUsername(raw) {
+  return (raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9._]/g, '')
+    .slice(0, 24);
+}
+
+function deriveBaseUsernameFromEmail(email) {
+  const localPart = (email || '').split('@')[0] || 'viaggiatore';
+  const cleaned = sanitizeUsername(localPart);
+  return cleaned.length >= 2 ? cleaned : `viaggiatore${cleaned}`;
+}
+
+async function isUsernameAvailable(candidate, ownerUid = null) {
+  if (!candidate || candidate.length < 2) return false;
+  const snap = await getDoc(doc(db, 'usernames', candidate));
+  if (!snap.exists()) return true;
+  if (ownerUid && snap.data()?.uid === ownerUid) return true;
+  return false;
+}
+
+async function reserveUniqueUsername(preferredRaw, uid, email) {
+  const base = sanitizeUsername(preferredRaw) || deriveBaseUsernameFromEmail(email);
+  const root = base.length >= 2 ? base : 'viaggiatore';
+
+  if (await isUsernameAvailable(root, uid)) {
+    await setDoc(doc(db, 'usernames', root), {
+      uid,
+      username: root,
+      updatedAt: new Date().toISOString()
+    });
+    return root;
+  }
+
+  // Deterministic numeric suffix derived from email/uid
+  let hash = 0;
+  const seed = `${email || ''}|${uid || ''}`;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % 9000;
+  }
+  const startNum = 1000 + hash;
+
+  for (let offset = 0; offset < 50; offset++) {
+    const candidate = `${root.slice(0, 18)}${startNum + offset}`;
+    if (await isUsernameAvailable(candidate, uid)) {
+      await setDoc(doc(db, 'usernames', candidate), {
+        uid,
+        username: candidate,
+        updatedAt: new Date().toISOString()
+      });
+      return candidate;
+    }
+  }
+
+  const fallback = `${root.slice(0, 14)}${Date.now().toString().slice(-4)}`;
+  await setDoc(doc(db, 'usernames', fallback), {
+    uid,
+    username: fallback,
+    updatedAt: new Date().toISOString()
+  });
+  return fallback;
+}
+
+// Auth UI
 const authScreen = document.getElementById('auth-screen');
 const authForm = document.getElementById('auth-form');
 const authUsernameField = document.getElementById('auth-username-field');
@@ -91,24 +184,43 @@ authForm.addEventListener('submit', async (e) => {
   authError.classList.add('hidden');
   authSubmitBtn.disabled = true;
 
-  const username = authUsername.value.trim();
+  const rawUsername = authUsername.value.trim();
+  const cleanUsername = sanitizeUsername(rawUsername);
   const email = authEmail.value.trim();
   const password = authPassword.value;
 
-  if (isRegisterMode && username.length < 2) {
-    authError.textContent = 'Inserisci un nome utente di almeno 2 caratteri.';
-    authError.classList.remove('hidden');
-    authSubmitBtn.disabled = false;
-    return;
+  if (isRegisterMode) {
+    if (cleanUsername.length < 2) {
+      authError.textContent = 'Inserisci un nome utente valido (almeno 2 caratteri).';
+      authError.classList.remove('hidden');
+      authSubmitBtn.disabled = false;
+      return;
+    }
+    const available = await isUsernameAvailable(cleanUsername);
+    if (!available) {
+      authError.textContent = 'Questo nome utente è già in uso. Scegline un altro.';
+      authError.classList.remove('hidden');
+      authSubmitBtn.disabled = false;
+      return;
+    }
   }
 
   try {
     if (isRegisterMode) {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
-      userUsername = username;
-      await updateProfile(cred.user, { displayName: username });
+      const finalUsername = await reserveUniqueUsername(cleanUsername, cred.user.uid, email);
+      userUsername = finalUsername;
+      userIsPublic = false;
+      userBio = '';
+      userTop3 = ['', '', ''];
+      await updateProfile(cred.user, { displayName: finalUsername });
       await setDoc(doc(db, 'users', cred.user.uid), {
-        username,
+        uid: cred.user.uid,
+        username: finalUsername,
+        usernameLower: finalUsername.toLowerCase(),
+        isPublic: false,
+        bio: '',
+        top3: ['', '', ''],
         places: [],
         avatarDataUrl: '',
         updatedAt: new Date().toISOString()
@@ -125,6 +237,7 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
+// Menus & Logout
 const desktopMenuToggleBtn = document.getElementById('btn-desktop-menu-toggle');
 const desktopMenuDropdown = document.getElementById('desktop-menu-dropdown');
 
@@ -160,13 +273,17 @@ async function handleLogout() {
   closeMobileDrawer();
   closeAccountModal();
   closeDetailPage();
+  viewingProfile = null;
   await signOut(auth);
 }
 
 document.getElementById('btn-logout-desktop').addEventListener('click', handleLogout);
 document.getElementById('btn-logout-mobile').addEventListener('click', handleLogout);
 
+// Account Modal, Privacy Switch & Interactive Avatar Cropper
 const accountModal = document.getElementById('account-modal');
+const accountPublicToggle = document.getElementById('account-public-toggle');
+const accountPrivacyStatus = document.getElementById('account-privacy-status');
 const accountUsernameForm = document.getElementById('account-username-form');
 const accountUsernameInput = document.getElementById('account-username-input');
 const mobileDrawerUsername = document.getElementById('mobile-drawer-username');
@@ -185,17 +302,15 @@ const accountAvatarPreview = document.getElementById('account-avatar-preview');
 const avatarFileInput = document.getElementById('avatar-file-input');
 const btnRemoveAvatar = document.getElementById('btn-remove-avatar');
 
-let userAvatarDataUrl = '';
-
-function getAvatarInitial() {
-  if (userUsername) return userUsername.charAt(0).toUpperCase();
-  const email = currentUser?.email || '';
-  return email ? email.charAt(0).toUpperCase() : 'S';
+function getAvatarInitial(nameStr = '', emailStr = '') {
+  if (nameStr) return nameStr.charAt(0).toUpperCase();
+  if (emailStr) return emailStr.charAt(0).toUpperCase();
+  return 'S';
 }
 
 function renderProfileAvatars() {
   const hasPhoto = Boolean(userAvatarDataUrl && userAvatarDataUrl.startsWith('data:image/'));
-  const initial = getAvatarInitial();
+  const initial = getAvatarInitial(userUsername, currentUser?.email || '');
 
   [desktopAvatarBtn, mobileAvatarBtn, accountAvatarPreview].forEach(el => {
     if (!el) return;
@@ -207,7 +322,7 @@ function renderProfileAvatars() {
   });
 
   if (mobileDrawerUsername) {
-    mobileDrawerUsername.textContent = userUsername || currentUser?.email || '';
+    mobileDrawerUsername.textContent = userUsername ? `@${userUsername}` : (currentUser?.email || '');
   }
 
   if (btnRemoveAvatar) {
@@ -215,44 +330,149 @@ function renderProfileAvatars() {
   }
 }
 
-function resizeImageToAvatarDataUrl(file, maxSize = 240) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2;
-        const sy = (img.height - side) / 2;
-        canvas.width = maxSize;
-        canvas.height = maxSize;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.onerror = reject;
-      img.src = ev.target.result;
+// Interactive Cropper State
+const cropModal = document.getElementById('crop-modal');
+const cropCanvas = document.getElementById('crop-canvas');
+const cropZoomSlider = document.getElementById('crop-zoom-slider');
+const btnConfirmCrop = document.getElementById('btn-confirm-crop');
+const btnCancelCrop = document.getElementById('btn-cancel-crop');
+const btnCloseCrop = document.getElementById('btn-close-crop');
+
+let cropImg = null;
+let cropZoom = 1;
+let cropOffsetX = 0;
+let cropOffsetY = 0;
+let isCropDragging = false;
+let cropDragStartX = 0;
+let cropDragStartY = 0;
+
+function drawCropCanvas() {
+  if (!cropCanvas || !cropImg) return;
+  const ctx = cropCanvas.getContext('2d');
+  const size = cropCanvas.width;
+  ctx.clearRect(0, 0, size, size);
+
+  const baseScale = Math.max(size / cropImg.width, size / cropImg.height);
+  const scale = baseScale * cropZoom;
+  const drawW = cropImg.width * scale;
+  const drawH = cropImg.height * scale;
+
+  const maxOffsetX = Math.max(0, (drawW - size) / 2);
+  const maxOffsetY = Math.max(0, (drawH - size) / 2);
+  cropOffsetX = Math.max(-maxOffsetX, Math.min(maxOffsetX, cropOffsetX));
+  cropOffsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, cropOffsetY));
+
+  const dx = (size - drawW) / 2 + cropOffsetX;
+  const dy = (size - drawH) / 2 + cropOffsetY;
+
+  ctx.drawImage(cropImg, dx, dy, drawW, drawH);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.rect(0, 0, size, size);
+  ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2, true);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 4, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function openCropModal(file) {
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      cropImg = img;
+      cropZoom = 1;
+      cropOffsetX = 0;
+      cropOffsetY = 0;
+      cropZoomSlider.value = '1';
+      cropModal.classList.remove('hidden');
+      drawCropCanvas();
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function closeCropModal() {
+  cropModal.classList.add('hidden');
+  cropImg = null;
+}
+
+if (cropZoomSlider) {
+  cropZoomSlider.addEventListener('input', () => {
+    cropZoom = parseFloat(cropZoomSlider.value) || 1;
+    drawCropCanvas();
+  });
+}
+
+if (cropCanvas) {
+  cropCanvas.addEventListener('pointerdown', (e) => {
+    isCropDragging = true;
+    cropDragStartX = e.clientX - cropOffsetX;
+    cropDragStartY = e.clientY - cropOffsetY;
+    cropCanvas.setPointerCapture(e.pointerId);
+  });
+
+  cropCanvas.addEventListener('pointermove', (e) => {
+    if (!isCropDragging) return;
+    cropOffsetX = e.clientX - cropDragStartX;
+    cropOffsetY = e.clientY - cropDragStartY;
+    drawCropCanvas();
+  });
+
+  const endCropDrag = (e) => {
+    if (!isCropDragging) return;
+    isCropDragging = false;
+    if (e && cropCanvas.hasPointerCapture(e.pointerId)) {
+      cropCanvas.releasePointerCapture(e.pointerId);
+    }
+  };
+  cropCanvas.addEventListener('pointerup', endCropDrag);
+  cropCanvas.addEventListener('pointercancel', endCropDrag);
+}
+
+if (btnCancelCrop) btnCancelCrop.addEventListener('click', closeCropModal);
+if (btnCloseCrop) btnCloseCrop.addEventListener('click', closeCropModal);
+
+if (btnConfirmCrop) {
+  btnConfirmCrop.addEventListener('click', async () => {
+    if (!cropImg) return;
+    const outSize = 260;
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outSize;
+    outCanvas.height = outSize;
+    const ctx = outCanvas.getContext('2d');
+
+    const baseScale = Math.max(outSize / cropImg.width, outSize / cropImg.height);
+    const scale = baseScale * cropZoom;
+    const drawW = cropImg.width * scale;
+    const drawH = cropImg.height * scale;
+    const dx = (outSize - drawW) / 2 + cropOffsetX;
+    const dy = (outSize - drawH) / 2 + cropOffsetY;
+
+    ctx.drawImage(cropImg, dx, dy, drawW, drawH);
+    userAvatarDataUrl = outCanvas.toDataURL('image/jpeg', 0.86);
+    closeCropModal();
+    renderProfileAvatars();
+    renderProfilePage();
+    await syncUserCloudData();
+    showToast('Foto profilo aggiornata');
   });
 }
 
 if (avatarFileInput) {
-  avatarFileInput.addEventListener('change', async (e) => {
+  avatarFileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    accountFeedback.classList.add('hidden');
-    try {
-      userAvatarDataUrl = await resizeImageToAvatarDataUrl(file, 240);
-      renderProfileAvatars();
-      await syncUserCloudData();
-      setAccountFeedback('Immagine profilo aggiornata.', false);
-    } catch {
-      setAccountFeedback('Impossibile caricare questa immagine.', true);
-    }
+    openCropModal(file);
   });
 }
 
@@ -261,29 +481,73 @@ if (btnRemoveAvatar) {
     accountFeedback.classList.add('hidden');
     userAvatarDataUrl = '';
     renderProfileAvatars();
+    renderProfilePage();
     await syncUserCloudData();
     setAccountFeedback('Immagine profilo rimossa.', false);
   });
 }
 
+// Account Privacy Toggle (Default Private)
+if (accountPublicToggle) {
+  accountPublicToggle.addEventListener('change', async () => {
+    userIsPublic = accountPublicToggle.checked;
+    accountPrivacyStatus.textContent = userIsPublic ? 'Profilo Pubblico' : 'Profilo Privato';
+    renderProfilePage();
+    await syncUserCloudData();
+    showToast(userIsPublic ? 'Profilo impostato su Pubblico' : 'Profilo impostato su Privato');
+  });
+}
+
+// Account Username Update (Mandatory & Unique)
 if (accountUsernameForm) {
   accountUsernameForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     accountFeedback.classList.add('hidden');
     if (!currentUser) return;
 
-    const nextUsername = accountUsernameInput.value.trim();
-    if (nextUsername.length < 2) {
-      setAccountFeedback('Il nome utente deve avere almeno 2 caratteri.', true);
+    const rawNext = accountUsernameInput.value.trim();
+    if (!rawNext) {
+      accountUsernameInput.value = userUsername;
+      setAccountFeedback('Il nome utente non può essere eliminato.', true);
+      return;
+    }
+
+    const cleanNext = sanitizeUsername(rawNext);
+    if (cleanNext.length < 2) {
+      setAccountFeedback('Usa almeno 2 caratteri (lettere, numeri, punto o trattino basso).', true);
+      return;
+    }
+
+    if (cleanNext === userUsername) {
+      accountUsernameInput.value = userUsername;
+      setAccountFeedback('Questo è già il tuo nome utente.', false);
+      return;
+    }
+
+    const available = await isUsernameAvailable(cleanNext, currentUser.uid);
+    if (!available) {
+      setAccountFeedback('Questo nome utente è già occupato da un altro utente.', true);
       return;
     }
 
     try {
-      userUsername = nextUsername;
-      await updateProfile(currentUser, { displayName: nextUsername });
+      const oldUsername = userUsername;
+      await setDoc(doc(db, 'usernames', cleanNext), {
+        uid: currentUser.uid,
+        username: cleanNext,
+        updatedAt: new Date().toISOString()
+      });
+      if (oldUsername && oldUsername !== cleanNext) {
+        await deleteDoc(doc(db, 'usernames', oldUsername)).catch(() => {});
+      }
+
+      userUsername = cleanNext;
+      accountUsernameInput.value = cleanNext;
+      await updateProfile(currentUser, { displayName: cleanNext });
       renderProfileAvatars();
+      renderProfilePage();
       await syncUserCloudData();
-      setAccountFeedback('Nome utente aggiornato.', false);
+      setAccountFeedback('Nome utente aggiornato con successo.', false);
     } catch {
       setAccountFeedback('Impossibile aggiornare il nome utente.', true);
     }
@@ -303,6 +567,10 @@ function openAccountModal() {
   if (accountUsernameInput) {
     accountUsernameInput.value = userUsername || '';
   }
+  if (accountPublicToggle) {
+    accountPublicToggle.checked = Boolean(userIsPublic);
+    accountPrivacyStatus.textContent = userIsPublic ? 'Profilo Pubblico' : 'Profilo Privato';
+  }
   accountEmailValue.textContent = currentUser.email || 'Email non disponibile';
   renderProfileAvatars();
   accountFeedback.classList.add('hidden');
@@ -317,13 +585,21 @@ function closeAccountModal() {
 }
 
 if (desktopAvatarBtn) {
-  desktopAvatarBtn.addEventListener('click', openAccountModal);
+  desktopAvatarBtn.addEventListener('click', () => {
+    viewingProfile = null;
+    switchView('profile');
+  });
 }
 if (mobileAvatarBtn) {
-  mobileAvatarBtn.addEventListener('click', openAccountModal);
+  mobileAvatarBtn.addEventListener('click', () => {
+    closeMobileDrawer();
+    viewingProfile = null;
+    switchView('profile');
+  });
 }
 document.getElementById('btn-account-desktop').addEventListener('click', openAccountModal);
 document.getElementById('btn-account-mobile').addEventListener('click', openAccountModal);
+document.getElementById('btn-profile-open-account').addEventListener('click', openAccountModal);
 document.getElementById('btn-close-account').addEventListener('click', closeAccountModal);
 
 accountModal.addEventListener('click', (e) => {
@@ -387,7 +663,7 @@ btnSendResetEmail.addEventListener('click', async () => {
   btnSendResetEmail.disabled = true;
   try {
     await sendPasswordResetEmail(auth, currentUser.email);
-    setAccountFeedback(`Email di reimpostazione inviata a ${currentUser.email}. Controlla anche la cartella spam.`, false);
+    setAccountFeedback(`Email di reimpostazione inviata a ${currentUser.email}.`, false);
   } catch {
     setAccountFeedback('Errore nell\'invio dell\'email di reset. Riprova tra poco.', true);
   } finally {
@@ -395,6 +671,30 @@ btnSendResetEmail.addEventListener('click', async () => {
   }
 });
 
+// Lightbox for Enlarged Profile / Place Photos
+const photoLightbox = document.getElementById('photo-lightbox');
+const lightboxImg = document.getElementById('lightbox-img');
+const btnCloseLightbox = document.getElementById('btn-close-lightbox');
+
+function openLightbox(src) {
+  if (!src) return;
+  lightboxImg.src = src;
+  photoLightbox.classList.remove('hidden');
+}
+
+function closeLightbox() {
+  photoLightbox.classList.add('hidden');
+  lightboxImg.src = '';
+}
+
+if (btnCloseLightbox) btnCloseLightbox.addEventListener('click', closeLightbox);
+if (photoLightbox) {
+  photoLightbox.addEventListener('click', (e) => {
+    if (e.target === photoLightbox) closeLightbox();
+  });
+}
+
+// Mobile Drawer
 const mobileDrawer = document.getElementById('mobile-drawer');
 const btnMenuToggle = document.getElementById('btn-menu-toggle');
 
@@ -418,13 +718,11 @@ function toggleMobileDrawer() {
 }
 
 btnMenuToggle.addEventListener('click', toggleMobileDrawer);
-
 mobileDrawer.addEventListener('click', (e) => {
-  if (e.target === mobileDrawer) {
-    closeMobileDrawer();
-  }
+  if (e.target === mobileDrawer) closeMobileDrawer();
 });
 
+// Mobile List Collapse
 let isMobileListExpanded = false;
 const listToggleBtn = document.getElementById('list-toggle-btn');
 const listCollapsibleBody = document.getElementById('list-collapsible-body');
@@ -455,6 +753,7 @@ listToggleBtn.addEventListener('click', () => {
   applyMobileListCollapseState();
 });
 
+// Desktop Sidebar Resizer & Collapse
 const sidebarEl = document.getElementById('sidebar');
 const sidebarResizerEl = document.getElementById('sidebar-resizer');
 const btnSidebarCollapseEl = document.getElementById('btn-sidebar-collapse');
@@ -512,9 +811,7 @@ if (btnCompactSearchEl && sidebarEl) {
   btnCompactSearchEl.addEventListener('click', () => {
     setSidebarWidth(lastExpandedSidebarW > SIDEBAR_COMPACT_THRESHOLD ? lastExpandedSidebarW : SIDEBAR_DEFAULT_W);
     setTimeout(() => {
-      if (desktopSearchInputEl) {
-        desktopSearchInputEl.focus();
-      }
+      if (desktopSearchInputEl) desktopSearchInputEl.focus();
     }, 180);
   });
 }
@@ -567,6 +864,7 @@ window.addEventListener('resize', () => {
   setTimeout(() => map.invalidateSize(), 60);
 });
 
+// Map Initialization
 const map = L.map('map', {
   center: [20, 10],
   zoom: 2,
@@ -593,7 +891,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
 }).addTo(map);
 
 let places = [];
-let currentView = 'cities';
+let currentView = 'profile';
 let selectedHighlightedState = null;
 let selectedHighlightedPlaceId = null;
 let pendingMapClickPlace = null;
@@ -608,291 +906,71 @@ let previewPinLayer = L.layerGroup().addTo(map);
 const MIN_CITY_ZOOM = 6;
 const TOTAL_COUNTRIES = 195;
 
+function getActivePlaces() {
+  return viewingProfile ? (viewingProfile.places || []) : places;
+}
+
 const STATE_NAME_TO_ISO = {
-  'afghanistan': 'af',
-  'albania': 'al',
-  'algeria': 'dz',
-  'andorra': 'ad',
-  'angola': 'ao',
-  'antigua e barbuda': 'ag',
-  'antigua and barbuda': 'ag',
-  'arabia saudita': 'sa',
-  'saudi arabia': 'sa',
-  'argentina': 'ar',
-  'armenia': 'am',
-  'australia': 'au',
-  'austria': 'at',
-  'azerbaigian': 'az',
-  'azerbaijan': 'az',
-  'bahamas': 'bs',
-  'bahrein': 'bh',
-  'bahrain': 'bh',
-  'bangladesh': 'bd',
-  'barbados': 'bb',
-  'belgio': 'be',
-  'belgium': 'be',
-  'belize': 'bz',
-  'benin': 'bj',
-  'bhutan': 'bt',
-  'bielorussia': 'by',
-  'belarus': 'by',
-  'birmania': 'mm',
-  'myanmar': 'mm',
-  'bolivia': 'bo',
-  'bosnia ed erzegovina': 'ba',
-  'bosnia and herzegovina': 'ba',
-  'botswana': 'bw',
-  'brasile': 'br',
-  'brazil': 'br',
-  'brunei': 'bn',
-  'bulgaria': 'bg',
-  'burkina faso': 'bf',
-  'burundi': 'bi',
-  'cambogia': 'kh',
-  'cambodia': 'kh',
-  'camerun': 'cm',
-  'cameroon': 'cm',
-  'canada': 'ca',
-  'capo verde': 'cv',
-  'cape verde': 'cv',
-  'ciad': 'td',
-  'chad': 'td',
-  'cile': 'cl',
-  'chile': 'cl',
-  'cina': 'cn',
-  'china': 'cn',
-  'cipro': 'cy',
-  'cyprus': 'cy',
-  'città del vaticano': 'va',
-  'stato della città del vaticano': 'va',
-  'vatican': 'va',
-  'vatican city': 'va',
-  'colombia': 'co',
-  'comore': 'km',
-  'comoros': 'km',
-  'corea del nord': 'kp',
-  'north korea': 'kp',
-  'corea del sud': 'kr',
-  'south korea': 'kr',
-  'costa d\'avorio': 'ci',
-  'ivory coast': 'ci',
-  'costa rica': 'cr',
-  'croazia': 'hr',
-  'croatia': 'hr',
-  'cuba': 'cu',
-  'danimarca': 'dk',
-  'denmark': 'dk',
-  'dominica': 'dm',
-  'ecuador': 'ec',
-  'egitto': 'eg',
-  'egypt': 'eg',
-  'el salvador': 'sv',
-  'emirati arabi uniti': 'ae',
-  'united arab emirates': 'ae',
-  'eritrea': 'er',
-  'estonia': 'ee',
-  'eswatini': 'sz',
-  'swaziland': 'sz',
-  'etiopia': 'et',
-  'ethiopia': 'et',
-  'figi': 'fj',
-  'fiji': 'fj',
-  'filippine': 'ph',
-  'philippines': 'ph',
-  'finlandia': 'fi',
-  'finland': 'fi',
-  'francia': 'fr',
-  'france': 'fr',
-  'gabon': 'ga',
-  'gambia': 'gm',
-  'georgia': 'ge',
-  'germania': 'de',
-  'germany': 'de',
-  'ghana': 'gh',
-  'giamaica': 'jm',
-  'jamaica': 'jm',
-  'giappone': 'jp',
-  'japan': 'jp',
-  'gibuti': 'dj',
-  'djibouti': 'dj',
-  'giordania': 'jo',
-  'jordan': 'jo',
-  'grecia': 'gr',
-  'greece': 'gr',
-  'grenada': 'gd',
-  'guatemala': 'gt',
-  'guinea': 'gn',
-  'guinea-bissau': 'gw',
-  'guinea equatoriale': 'gq',
-  'equatorial guinea': 'gq',
-  'guyana': 'gy',
-  'haiti': 'ht',
-  'honduras': 'hn',
-  'india': 'in',
-  'indonesia': 'id',
-  'iran': 'ir',
-  'iraq': 'iq',
-  'irlanda': 'ie',
-  'ireland': 'ie',
-  'islanda': 'is',
-  'iceland': 'is',
-  'israele': 'il',
-  'israel': 'il',
-  'italia': 'it',
-  'italy': 'it',
-  'kazakistan': 'kz',
-  'kazakhstan': 'kz',
-  'kenya': 'ke',
-  'kirghizistan': 'kg',
-  'kyrgyzstan': 'kg',
-  'kiribati': 'ki',
-  'kuwait': 'kw',
-  'laos': 'la',
-  'lesotho': 'ls',
-  'lettonia': 'lv',
-  'latvia': 'lv',
-  'libano': 'lb',
-  'lebanon': 'lb',
-  'liberia': 'lr',
-  'libia': 'ly',
-  'libya': 'ly',
-  'liechtenstein': 'li',
-  'lituania': 'lt',
-  'lithuania': 'lt',
-  'lussemburgo': 'lu',
-  'luxembourg': 'lu',
-  'macedonia del nord': 'mk',
-  'north macedonia': 'mk',
-  'madagascar': 'mg',
-  'malawi': 'mw',
-  'malaysia': 'my',
-  'malesia': 'my',
-  'maldive': 'mv',
-  'maldives': 'mv',
-  'mali': 'ml',
-  'malta': 'mt',
-  'marocco': 'ma',
-  'morocco': 'ma',
-  'mauritania': 'mr',
-  'mauritius': 'mu',
-  'messico': 'mx',
-  'mexico': 'mx',
-  'micronesia': 'fm',
-  'moldavia': 'md',
-  'moldova': 'md',
-  'monaco': 'mc',
-  'principato di monaco': 'mc',
-  'mongolia': 'mn',
-  'montenegro': 'me',
-  'mozambico': 'mz',
-  'mozambique': 'mz',
-  'namibia': 'na',
-  'nauru': 'nr',
-  'nepal': 'np',
-  'nicaragua': 'ni',
-  'niger': 'ne',
-  'nigeria': 'ng',
-  'norvegia': 'no',
-  'norway': 'no',
-  'nuova zelanda': 'nz',
-  'new zealand': 'nz',
-  'oman': 'om',
-  'paesi bassi': 'nl',
-  'netherlands': 'nl',
-  'olanda': 'nl',
-  'pakistan': 'pk',
-  'palau': 'pw',
-  'palestina': 'ps',
-  'palestine': 'ps',
-  'panama': 'pa',
-  'papua nuova guinea': 'pg',
-  'papua new guinea': 'pg',
-  'paraguay': 'py',
-  'perù': 'pe',
-  'peru': 'pe',
-  'polonia': 'pl',
-  'poland': 'pl',
-  'portogallo': 'pt',
-  'portugal': 'pt',
-  'qatar': 'qa',
-  'regno unito': 'gb',
-  'united kingdom': 'gb',
-  'repubblica ceca': 'cz',
-  'czechia': 'cz',
-  'czech republic': 'cz',
-  'repubblica centrafricana': 'cf',
-  'central african republic': 'cf',
-  'repubblica del congo': 'cg',
-  'repubblica democratica del congo': 'cd',
-  'repubblica dominicana': 'do',
-  'dominican republic': 'do',
-  'romania': 'ro',
-  'ruanda': 'rw',
-  'rwanda': 'rw',
-  'russia': 'ru',
-  'saint kitts e nevis': 'kn',
-  'saint lucia': 'lc',
-  'saint vincent e grenadine': 'vc',
-  'samoa': 'ws',
-  'san marino': 'sm',
-  'são tomé e príncipe': 'st',
-  'senegal': 'sn',
-  'serbia': 'rs',
-  'seychelles': 'sc',
-  'sierra leone': 'sl',
-  'singapore': 'sg',
-  'siria': 'sy',
-  'syria': 'sy',
-  'slovacchia': 'sk',
-  'slovakia': 'sk',
-  'slovenia': 'si',
-  'somalia': 'so',
-  'spagna': 'es',
-  'spain': 'es',
-  'sri lanka': 'lk',
-  'stati uniti': 'us',
-  'stati uniti d\'america': 'us',
-  'united states': 'us',
-  'united states of america': 'us',
-  'sudafrica': 'za',
-  'south africa': 'za',
-  'sudan': 'sd',
-  'sudan del sud': 'ss',
-  'south sudan': 'ss',
-  'suriname': 'sr',
-  'svezia': 'se',
-  'sweden': 'se',
-  'svizzera': 'ch',
-  'switzerland': 'ch',
-  'tagikistan': 'tj',
-  'tajikistan': 'tj',
-  'taiwan': 'tw',
-  'tanzania': 'tz',
-  'thailandia': 'th',
-  'thailand': 'th',
-  'timor est': 'tl',
-  'togo': 'tg',
-  'tonga': 'to',
-  'trinidad e tobago': 'tt',
-  'tunisia': 'tn',
-  'turchia': 'tr',
-  'turkey': 'tr',
-  'türkiye': 'tr',
-  'turkmenistan': 'tm',
-  'tuvalu': 'tv',
-  'ucraina': 'ua',
-  'ukraine': 'ua',
-  'uganda': 'ug',
-  'ungheria': 'hu',
-  'hungary': 'hu',
-  'uruguay': 'uy',
-  'uzbekistan': 'uz',
-  'vanuatu': 'vu',
-  'venezuela': 've',
-  'vietnam': 'vn',
-  'yemen': 'ye',
-  'zambia': 'zm',
-  'zimbabwe': 'zw'
+  'afghanistan': 'af', 'albania': 'al', 'algeria': 'dz', 'andorra': 'ad', 'angola': 'ao',
+  'antigua e barbuda': 'ag', 'antigua and barbuda': 'ag', 'arabia saudita': 'sa', 'saudi arabia': 'sa',
+  'argentina': 'ar', 'armenia': 'am', 'australia': 'au', 'austria': 'at', 'azerbaigian': 'az',
+  'azerbaijan': 'az', 'bahamas': 'bs', 'bahrein': 'bh', 'bahrain': 'bh', 'bangladesh': 'bd',
+  'barbados': 'bb', 'belgio': 'be', 'belgium': 'be', 'belize': 'bz', 'benin': 'bj', 'bhutan': 'bt',
+  'bielorussia': 'by', 'belarus': 'by', 'birmania': 'mm', 'myanmar': 'mm', 'bolivia': 'bo',
+  'bosnia ed erzegovina': 'ba', 'bosnia and herzegovina': 'ba', 'botswana': 'bw', 'brasile': 'br',
+  'brazil': 'br', 'brunei': 'bn', 'bulgaria': 'bg', 'burkina faso': 'bf', 'burundi': 'bi',
+  'cambogia': 'kh', 'cambodia': 'kh', 'camerun': 'cm', 'cameroon': 'cm', 'canada': 'ca',
+  'capo verde': 'cv', 'cape verde': 'cv', 'ciad': 'td', 'chad': 'td', 'cile': 'cl', 'chile': 'cl',
+  'cina': 'cn', 'china': 'cn', 'cipro': 'cy', 'cyprus': 'cy', 'città del vaticano': 'va',
+  'stato della città del vaticano': 'va', 'vatican': 'va', 'vatican city': 'va', 'colombia': 'co',
+  'comore': 'km', 'comoros': 'km', 'corea del nord': 'kp', 'north korea': 'kp',
+  'corea del sud': 'kr', 'south korea': 'kr', 'costa d\'avorio': 'ci', 'ivory coast': 'ci',
+  'costa rica': 'cr', 'croazia': 'hr', 'croatia': 'hr', 'cuba': 'cu', 'danimarca': 'dk',
+  'denmark': 'dk', 'dominica': 'dm', 'ecuador': 'ec', 'egitto': 'eg', 'egypt': 'eg',
+  'el salvador': 'sv', 'emirati arabi uniti': 'ae', 'united arab emirates': 'ae', 'eritrea': 'er',
+  'estonia': 'ee', 'eswatini': 'sz', 'swaziland': 'sz', 'etiopia': 'et', 'ethiopia': 'et',
+  'figi': 'fj', 'fiji': 'fj', 'filippine': 'ph', 'philippines': 'ph', 'finlandia': 'fi',
+  'finland': 'fi', 'francia': 'fr', 'france': 'fr', 'gabon': 'ga', 'gambia': 'gm',
+  'georgia': 'ge', 'germania': 'de', 'germany': 'de', 'ghana': 'gh', 'giamaica': 'jm',
+  'jamaica': 'jm', 'giappone': 'jp', 'japan': 'jp', 'gibuti': 'dj', 'djibouti': 'dj',
+  'giordania': 'jo', 'jordan': 'jo', 'grecia': 'gr', 'greece': 'gr', 'grenada': 'gd',
+  'guatemala': 'gt', 'guinea': 'gn', 'guinea-bissau': 'gw', 'guinea equatoriale': 'gq',
+  'equatorial guinea': 'gq', 'guyana': 'gy', 'haiti': 'ht', 'honduras': 'hn', 'india': 'in',
+  'indonesia': 'id', 'iran': 'ir', 'iraq': 'iq', 'irlanda': 'ie', 'ireland': 'ie',
+  'islanda': 'is', 'iceland': 'is', 'israele': 'il', 'israel': 'il', 'italia': 'it', 'italy': 'it',
+  'kazakistan': 'kz', 'kazakhstan': 'kz', 'kenya': 'ke', 'kirghizistan': 'kg', 'kyrgyzstan': 'kg',
+  'kiribati': 'ki', 'kuwait': 'kw', 'laos': 'la', 'lesotho': 'ls', 'lettonia': 'lv',
+  'latvia': 'lv', 'libano': 'lb', 'lebanon': 'lb', 'liberia': 'lr', 'libia': 'ly', 'libya': 'ly',
+  'liechtenstein': 'li', 'lituania': 'lt', 'lithuania': 'lt', 'lussemburgo': 'lu', 'luxembourg': 'lu',
+  'macedonia del nord': 'mk', 'north macedonia': 'mk', 'madagascar': 'mg', 'malawi': 'mw',
+  'malaysia': 'my', 'malesia': 'my', 'maldive': 'mv', 'maldives': 'mv', 'mali': 'ml', 'malta': 'mt',
+  'marocco': 'ma', 'morocco': 'ma', 'mauritania': 'mr', 'mauritius': 'mu', 'messico': 'mx',
+  'mexico': 'mx', 'micronesia': 'fm', 'moldavia': 'md', 'moldova': 'md', 'monaco': 'mc',
+  'principato di monaco': 'mc', 'mongolia': 'mn', 'montenegro': 'me', 'mozambico': 'mz',
+  'mozambique': 'mz', 'namibia': 'na', 'nauru': 'nr', 'nepal': 'np', 'nicaragua': 'ni',
+  'niger': 'ne', 'nigeria': 'ng', 'norvegia': 'no', 'norway': 'no', 'nuova zelanda': 'nz',
+  'new zealand': 'nz', 'oman': 'om', 'paesi bassi': 'nl', 'netherlands': 'nl', 'olanda': 'nl',
+  'pakistan': 'pk', 'palau': 'pw', 'palestina': 'ps', 'palestine': 'ps', 'panama': 'pa',
+  'papua nuova guinea': 'pg', 'papua new guinea': 'pg', 'paraguay': 'py', 'perù': 'pe',
+  'peru': 'pe', 'polonia': 'pl', 'poland': 'pl', 'portogallo': 'pt', 'portugal': 'pt',
+  'qatar': 'qa', 'regno unito': 'gb', 'united kingdom': 'gb', 'repubblica ceca': 'cz',
+  'czechia': 'cz', 'czech republic': 'cz', 'repubblica centrafricana': 'cf',
+  'central african republic': 'cf', 'repubblica del congo': 'cg', 'repubblica democratica del congo': 'cd',
+  'repubblica dominicana': 'do', 'dominican republic': 'do', 'romania': 'ro', 'ruanda': 'rw',
+  'rwanda': 'rw', 'russia': 'ru', 'saint kitts e nevis': 'kn', 'saint lucia': 'lc',
+  'saint vincent e grenadine': 'vc', 'samoa': 'ws', 'san marino': 'sm', 'são tomé e príncipe': 'st',
+  'senegal': 'sn', 'serbia': 'rs', 'seychelles': 'sc', 'sierra leone': 'sl', 'singapore': 'sg',
+  'siria': 'sy', 'syria': 'sy', 'slovacchia': 'sk', 'slovakia': 'sk', 'slovenia': 'si',
+  'somalia': 'so', 'spagna': 'es', 'spain': 'es', 'sri lanka': 'lk', 'stati uniti': 'us',
+  'stati uniti d\'america': 'us', 'united states': 'us', 'united states of america': 'us',
+  'sudafrica': 'za', 'south africa': 'za', 'sudan': 'sd', 'sudan del sud': 'ss',
+  'south sudan': 'ss', 'suriname': 'sr', 'svezia': 'se', 'sweden': 'se', 'svizzera': 'ch',
+  'switzerland': 'ch', 'tagikistan': 'tj', 'tajikistan': 'tj', 'taiwan': 'tw', 'tanzania': 'tz',
+  'thailandia': 'th', 'thailand': 'th', 'timor est': 'tl', 'togo': 'tg', 'tonga': 'to',
+  'trinidad e tobago': 'tt', 'tunisia': 'tn', 'turchia': 'tr', 'turkey': 'tr', 'türkiye': 'tr',
+  'turkmenistan': 'tm', 'tuvalu': 'tv', 'ucraina': 'ua', 'ukraine': 'ua', 'uganda': 'ug',
+  'ungheria': 'hu', 'hungary': 'hu', 'uruguay': 'uy', 'uzbekistan': 'uz', 'vanuatu': 'vu',
+  'venezuela': 've', 'vietnam': 'vn', 'yemen': 'ye', 'zambia': 'zm', 'zimbabwe': 'zw'
 };
 
 function resolveIsoCode(countryName, fallbackCode = '') {
@@ -902,7 +980,8 @@ function resolveIsoCode(countryName, fallbackCode = '') {
   const cleanName = (countryName || '').toLowerCase().trim();
   if (STATE_NAME_TO_ISO[cleanName]) return STATE_NAME_TO_ISO[cleanName];
 
-  const matchingPlace = places.find(p => {
+  const sourceList = getActivePlaces();
+  const matchingPlace = sourceList.find(p => {
     const pCountry = (p.countryName || '').toLowerCase().trim();
     const pName = (p.name || '').toLowerCase().trim();
     return (pCountry === cleanName || pName === cleanName) && /^[a-z]{2}$/i.test(p.countryCode || '');
@@ -918,12 +997,18 @@ function getFlagImgHtml(countryName, fallbackCode = '') {
   return `<img class="country-flag" src="https://flagcdn.com/w40/${iso}.png" alt="" loading="lazy" onerror="this.style.display='none'" />`;
 }
 
+// Cloud Sync
 async function syncUserCloudData() {
   if (!currentUser) return;
   try {
     const userDocRef = doc(db, 'users', currentUser.uid);
     await setDoc(userDocRef, {
+      uid: currentUser.uid,
       username: userUsername,
+      usernameLower: (userUsername || '').toLowerCase(),
+      isPublic: Boolean(userIsPublic),
+      bio: userBio || '',
+      top3: Array.isArray(userTop3) ? userTop3 : ['', '', ''],
       places,
       avatarDataUrl: userAvatarDataUrl,
       updatedAt: new Date().toISOString()
@@ -941,17 +1026,33 @@ async function loadUserCloudData(uid) {
     const data = snap.data();
     places = Array.isArray(data.places) ? data.places : [];
     userAvatarDataUrl = typeof data.avatarDataUrl === 'string' ? data.avatarDataUrl : '';
-    userUsername = typeof data.username === 'string' && data.username.trim()
-      ? data.username.trim()
-      : (currentUser?.displayName || '');
+    userIsPublic = Boolean(data.isPublic);
+    userBio = typeof data.bio === 'string' ? data.bio : '';
+    userTop3 = Array.isArray(data.top3) && data.top3.length === 3 ? data.top3 : ['', '', ''];
+
+    const existingUsername = sanitizeUsername(data.username || currentUser?.displayName || '');
+    if (existingUsername.length >= 2) {
+      userUsername = existingUsername;
+      await setDoc(doc(db, 'usernames', userUsername), {
+        uid,
+        username: userUsername,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+    } else {
+      userUsername = await reserveUniqueUsername('', uid, currentUser?.email || '');
+      await updateProfile(currentUser, { displayName: userUsername });
+      await syncUserCloudData();
+    }
   } else {
     const legacyPlaces = JSON.parse(localStorage.getItem('silvia_travel_places')) || [];
     places = legacyPlaces;
     userAvatarDataUrl = '';
-    userUsername = currentUser?.displayName || '';
-    if (places.length > 0 || userUsername) {
-      await syncUserCloudData();
-    }
+    userIsPublic = false;
+    userBio = '';
+    userTop3 = ['', '', ''];
+    userUsername = await reserveUniqueUsername(currentUser?.displayName || '', uid, currentUser?.email || '');
+    await updateProfile(currentUser, { displayName: userUsername });
+    await syncUserCloudData();
   }
 
   renderProfileAvatars();
@@ -960,6 +1061,7 @@ async function loadUserCloudData(uid) {
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
+  viewingProfile = null;
   selectedHighlightedPlaceId = null;
   selectedHighlightedState = null;
   pendingMapClickPlace = null;
@@ -970,96 +1072,64 @@ onAuthStateChanged(auth, async (user) => {
   closeDetailPage();
 
   if (user) {
-    userUsername = user.displayName || '';
+    userUsername = sanitizeUsername(user.displayName || '') || deriveBaseUsernameFromEmail(user.email || '');
     authScreen.classList.add('hidden');
+    // Always open directly on the user's own Profile view
+    currentView = 'profile';
+    syncNavButtonsState();
     renderProfileAvatars();
     applyMobileListCollapseState();
-    setTimeout(() => map.invalidateSize(), 60);
     await loadUserCloudData(user.uid);
   } else {
     closeAccountModal();
     places = [];
     userAvatarDataUrl = '';
     userUsername = '';
+    userBio = '';
+    userIsPublic = false;
+    userTop3 = ['', '', ''];
     renderProfileAvatars();
     renderApp();
     authScreen.classList.remove('hidden');
   }
 });
 
+// Marker Icons (Standard Own vs Friend Gray with Colored Outline)
 const VIEW_PALETTE = {
-  cities: {
-    main: '#e11d8a',
-    text: '#db2777',
-    groupClass: 'theme-cities'
-  },
-  countries: {
-    main: '#f97316',
-    text: '#ea580c',
-    groupClass: 'theme-countries'
-  },
-  wishlist: {
-    main: '#10b981',
-    text: '#059669',
-    groupClass: 'theme-wishlist'
-  }
+  cities: { main: '#e11d8a', text: '#db2777', groupClass: 'theme-cities' },
+  countries: { main: '#f97316', text: '#ea580c', groupClass: 'theme-countries' },
+  wishlist: { main: '#10b981', text: '#059669', groupClass: 'theme-wishlist' },
+  explore: { main: '#18181b', text: '#18181b', groupClass: 'theme-cities' },
+  profile: { main: '#18181b', text: '#18181b', groupClass: 'theme-cities' }
 };
 
-const visitedIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#e11d8a;width:12px;height:12px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>',
-  iconSize: [12, 12],
-  iconAnchor: [6, 6]
-});
+function makeCirclePin(bg, borderColor, size = 12, ringColor = '') {
+  const shadow = ringColor
+    ? `0 0 0 3px ${ringColor},0 2px 6px rgba(0,0,0,0.35)`
+    : '0 1px 4px rgba(0,0,0,0.28)';
+  return L.divIcon({
+    className: 'custom-pin',
+    html: `<div style="background:${bg};width:${size}px;height:${size}px;border-radius:50%;border:2.5px solid ${borderColor};box-shadow:${shadow};"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2]
+  });
+}
 
-const visitedStateIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#9d174d;width:12px;height:12px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.3);"></div>',
-  iconSize: [12, 12],
-  iconAnchor: [6, 6]
-});
+const visitedIcon = makeCirclePin('#e11d8a', '#ffffff', 12);
+const visitedStateIcon = makeCirclePin('#9d174d', '#ffffff', 12);
+const selectedVisitedIcon = makeCirclePin('#be123c', '#ffffff', 18, 'rgba(225,29,138,0.35)');
+const selectedVisitedStateIcon = makeCirclePin('#831843', '#ffffff', 18, 'rgba(157,23,77,0.38)');
 
-const selectedVisitedIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#be123c;width:18px;height:18px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 0 0 3px rgba(225,29,138,0.35),0 2px 6px rgba(0,0,0,0.35);"></div>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9]
-});
+const wishlistIcon = makeCirclePin('#10b981', '#ffffff', 12);
+const wishlistStateIcon = makeCirclePin('#047857', '#ffffff', 12);
+const selectedWishlistIcon = makeCirclePin('#059669', '#ffffff', 18, 'rgba(16,185,129,0.35)');
+const selectedWishlistStateIcon = makeCirclePin('#064e3b', '#ffffff', 18, 'rgba(4,120,87,0.38)');
 
-const selectedVisitedStateIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#831843;width:18px;height:18px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 0 0 3px rgba(157,23,77,0.38),0 2px 6px rgba(0,0,0,0.4);"></div>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9]
-});
-
-const wishlistIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#10b981;width:12px;height:12px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.25);"></div>',
-  iconSize: [12, 12],
-  iconAnchor: [6, 6]
-});
-
-const wishlistStateIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#047857;width:12px;height:12px;border-radius:50%;border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.3);"></div>',
-  iconSize: [12, 12],
-  iconAnchor: [6, 6]
-});
-
-const selectedWishlistIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#059669;width:18px;height:18px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 0 0 3px rgba(16,185,129,0.35),0 2px 6px rgba(0,0,0,0.35);"></div>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9]
-});
-
-const selectedWishlistStateIcon = L.divIcon({
-  className: 'custom-pin',
-  html: '<div style="background:#064e3b;width:18px;height:18px;border-radius:50%;border:3px solid #ffffff;box-shadow:0 0 0 3px rgba(4,120,87,0.38),0 2px 6px rgba(0,0,0,0.4);"></div>',
-  iconSize: [18, 18],
-  iconAnchor: [9, 9]
-});
+// Friend pins: gray center with colored outline matching page theme
+const friendVisitedIcon = makeCirclePin('#a1a1aa', '#e11d8a', 13);
+const friendSelectedVisitedIcon = makeCirclePin('#71717a', '#e11d8a', 18, 'rgba(225,29,138,0.32)');
+const friendWishlistIcon = makeCirclePin('#a1a1aa', '#10b981', 13);
+const friendSelectedWishlistIcon = makeCirclePin('#71717a', '#10b981', 18, 'rgba(16,185,129,0.32)');
 
 const previewCandidateIcon = L.divIcon({
   className: 'custom-pin',
@@ -1076,19 +1146,23 @@ function getPlaceMarkerIcon(place, mode) {
   const isState = place.type === 'stato';
   const isSelected = place.id === selectedHighlightedPlaceId;
 
-  if (mode === 'wishlist') {
-    if (isState) {
-      return isSelected ? selectedWishlistStateIcon : wishlistStateIcon;
+  if (viewingProfile) {
+    if (mode === 'wishlist') {
+      return isSelected ? friendSelectedWishlistIcon : friendWishlistIcon;
     }
+    return isSelected ? friendSelectedVisitedIcon : friendVisitedIcon;
+  }
+
+  if (mode === 'wishlist') {
+    if (isState) return isSelected ? selectedWishlistStateIcon : wishlistStateIcon;
     return isSelected ? selectedWishlistIcon : wishlistIcon;
   }
 
-  if (isState) {
-    return isSelected ? selectedVisitedStateIcon : visitedStateIcon;
-  }
+  if (isState) return isSelected ? selectedVisitedStateIcon : visitedStateIcon;
   return isSelected ? selectedVisitedIcon : visitedIcon;
 }
 
+// Country & Microstate Helpers
 const microstatesMap = {
   'città del vaticano': 'vatican',
   'stato della città del vaticano': 'vatican',
@@ -1110,21 +1184,11 @@ const microstateCoords = {
 };
 
 const itToEn = {
-  'italia': 'italy',
-  'francia': 'france',
-  'spagna': 'spain',
-  'portogallo': 'portugal',
-  'regno unito': 'united kingdom',
-  'germania': 'germany',
-  'svizzera': 'switzerland',
-  'austria': 'austria',
-  'grecia': 'greece',
-  'stati uniti': 'united states of america',
-  'paesi bassi': 'netherlands',
-  'belgio': 'belgium',
-  'irlanda': 'ireland',
-  'croazia': 'croatia',
-  'giappone': 'japan'
+  'italia': 'italy', 'francia': 'france', 'spagna': 'spain', 'portogallo': 'portugal',
+  'regno unito': 'united kingdom', 'germania': 'germany', 'svizzera': 'switzerland',
+  'austria': 'austria', 'grecia': 'greece', 'stati uniti': 'united states of america',
+  'paesi bassi': 'netherlands', 'belgio': 'belgium', 'irlanda': 'ireland',
+  'croazia': 'croatia', 'giappone': 'japan'
 };
 
 function normalizeMicrostate(str) {
@@ -1195,24 +1259,16 @@ function getUniqueStatesMap(subsetPlaces) {
 
     if (microFromCountry) {
       const key = 'micro:' + microFromCountry;
-      if (!stateLabelsMap.has(key)) {
-        stateLabelsMap.set(key, formatDisplayCountryName(cName));
-      }
+      if (!stateLabelsMap.has(key)) stateLabelsMap.set(key, formatDisplayCountryName(cName));
     } else if (microFromPlace) {
       const key = 'micro:' + microFromPlace;
-      if (!stateLabelsMap.has(key)) {
-        stateLabelsMap.set(key, formatDisplayCountryName(pName));
-      }
+      if (!stateLabelsMap.has(key)) stateLabelsMap.set(key, formatDisplayCountryName(pName));
     } else if (cName) {
       const key = canonicalStateKey(cName);
-      if (!stateLabelsMap.has(key)) {
-        stateLabelsMap.set(key, formatDisplayCountryName(cName));
-      }
+      if (!stateLabelsMap.has(key)) stateLabelsMap.set(key, formatDisplayCountryName(cName));
     } else if (p.type === 'stato' && pName) {
       const key = canonicalStateKey(pName);
-      if (!stateLabelsMap.has(key)) {
-        stateLabelsMap.set(key, formatDisplayCountryName(pName));
-      }
+      if (!stateLabelsMap.has(key)) stateLabelsMap.set(key, formatDisplayCountryName(pName));
     }
   });
 
@@ -1222,13 +1278,8 @@ function getUniqueStatesMap(subsetPlaces) {
 function findExistingSavedMatch(item) {
   const addr = item.address || {};
   const candidateName = (
-    item.name ||
-    addr.city ||
-    addr.town ||
-    addr.village ||
-    addr.country ||
-    item.display_name.split(',')[0] ||
-    ''
+    item.name || addr.city || addr.town || addr.village || addr.country ||
+    item.display_name.split(',')[0] || ''
   ).toLowerCase().trim();
 
   const candidateCode = (addr.country_code || '').toUpperCase().trim();
@@ -1251,42 +1302,27 @@ function findExistingSavedMatch(item) {
 
     if (!Number.isNaN(candidateLat) && !Number.isNaN(candidateLon) && !Number.isNaN(p.lat) && !Number.isNaN(p.lon)) {
       const closeCoords = Math.abs(p.lat - candidateLat) < 0.08 && Math.abs(p.lon - candidateLon) < 0.08;
-      if (closeCoords && savedName === candidateName) {
-        return true;
-      }
+      if (closeCoords && savedName === candidateName) return true;
     }
 
     return false;
   });
 }
 
+// GeoJSON Loader
 function normalizeGeoJSONCollection(rawData) {
   if (!rawData || !Array.isArray(rawData.features)) return null;
   const normalizedFeatures = rawData.features
     .map(f => {
       const props = f.properties || {};
       const resolvedName =
-        props.name ||
-        props.ADMIN ||
-        props.NAME ||
-        props.name_long ||
-        props.sovereignt ||
-        '';
+        props.name || props.ADMIN || props.NAME || props.name_long || props.sovereignt || '';
       if (!resolvedName) return null;
-      return {
-        ...f,
-        properties: {
-          ...props,
-          name: resolvedName
-        }
-      };
+      return { ...f, properties: { ...props, name: resolvedName } };
     })
     .filter(Boolean);
 
-  return {
-    type: 'FeatureCollection',
-    features: normalizedFeatures
-  };
+  return { type: 'FeatureCollection', features: normalizedFeatures };
 }
 
 const geoSources = [
@@ -1308,19 +1344,16 @@ function loadCountriesGeoJSON(index = 0) {
     })
     .then(data => {
       const normalized = normalizeGeoJSONCollection(data);
-      if (!normalized || normalized.features.length === 0) {
-        throw new Error('Empty GeoJSON');
-      }
+      if (!normalized || normalized.features.length === 0) throw new Error('Empty GeoJSON');
       countriesGeoJSON = normalized;
       renderApp();
     })
-    .catch(() => {
-      loadCountriesGeoJSON(index + 1);
-    });
+    .catch(() => loadCountriesGeoJSON(index + 1));
 }
 
 loadCountriesGeoJSON();
 
+// Reverse Geocoding on Map Click (Own Profile Only)
 function extractPlaceFromZoom(data, currentZoom) {
   const addr = data.address || {};
   const countryName = addr.country || '';
@@ -1329,14 +1362,8 @@ function extractPlaceFromZoom(data, currentZoom) {
   const provinceCounty = addr.province || addr.county || addr.state_district || '';
   const cityLevel = addr.city || addr.town || '';
   const smallTownLevel =
-    addr.village ||
-    addr.municipality ||
-    addr.hamlet ||
-    addr.suburb ||
-    addr.locality ||
-    addr.town ||
-    addr.city ||
-    '';
+    addr.village || addr.municipality || addr.hamlet || addr.suburb ||
+    addr.locality || addr.town || addr.city || '';
 
   let resolvedName = '';
   let resolvedType = 'comune';
@@ -1382,6 +1409,7 @@ function getNominatimZoomParam(z) {
 }
 
 map.on('click', async (e) => {
+  if (viewingProfile) return;
   if (currentView !== 'cities' && currentView !== 'wishlist') return;
 
   const { lat, lng } = e.latlng;
@@ -1400,7 +1428,10 @@ map.on('click', async (e) => {
     type: 'comune',
     levelLabel: '',
     date: '',
-    notes: ''
+    notes: '',
+    notesPublic: false,
+    photos: [],
+    photosPublic: false
   };
   renderApp();
 
@@ -1436,7 +1467,10 @@ map.on('click', async (e) => {
       type: extracted.type,
       levelLabel: extracted.levelLabel,
       date: '',
-      notes: ''
+      notes: '',
+      notesPublic: false,
+      photos: [],
+      photosPublic: false
     };
     renderApp();
   } catch {
@@ -1446,33 +1480,238 @@ map.on('click', async (e) => {
   }
 });
 
+// Place Photo Compression & Lock SVG Icons
+function compressPlacePhoto(file, maxDim = 640) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function getLockButtonHtml(isPublic) {
+  if (isPublic) {
+    return `
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+        <path d="M8 11V7a4 4 0 0 1 7.6-1.7"></path>
+      </svg>
+      <span>Pubblico</span>
+    `;
+  }
+  return `
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+      <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+    </svg>
+    <span>Privato</span>
+  `;
+}
+
+// Copy Friend's Place to Own List
+async function copyFriendPlaceToOwn(friendPlace, targetStatus) {
+  if (!friendPlace || !currentUser) return;
+
+  const alreadyExists = places.some(p =>
+    (p.name || '').toLowerCase().trim() === (friendPlace.name || '').toLowerCase().trim() &&
+    canonicalStateKey(p.countryName) === canonicalStateKey(friendPlace.countryName) &&
+    p.status === targetStatus
+  );
+
+  if (alreadyExists) {
+    showToast(targetStatus === 'wishlist' ? 'Già nella tua Wishlist' : 'Già nei tuoi Visitati');
+    return;
+  }
+
+  const copiedPlace = {
+    id: Date.now().toString(),
+    name: friendPlace.name,
+    lat: friendPlace.lat,
+    lon: friendPlace.lon,
+    countryCode: friendPlace.countryCode || '',
+    countryName: friendPlace.countryName || '',
+    status: targetStatus,
+    type: friendPlace.type || 'comune',
+    date: '',
+    notes: '',
+    notesPublic: false,
+    photos: [],
+    photosPublic: false
+  };
+
+  places.push(copiedPlace);
+  await syncUserCloudData();
+  showToast(
+    targetStatus === 'wishlist'
+      ? `${friendPlace.name} aggiunto alla tua Wishlist`
+      : `${friendPlace.name} aggiunto ai tuoi Visitati`
+  );
+}
+
+// Mobile Detail Page Overlay
 const detailPageOverlay = document.getElementById('place-detail-page');
 const detailPageTitle = document.getElementById('detail-page-title');
 const detailPageSubtitle = document.getElementById('detail-page-subtitle');
 const detailDateInput = document.getElementById('detail-date-input');
 const detailNoteInput = document.getElementById('detail-note-input');
+const detailNoteLockBtn = document.getElementById('detail-note-lock-btn');
+const detailPhotosLockBtn = document.getElementById('detail-photos-lock-btn');
+const detailPhotosGrid = document.getElementById('detail-photos-grid');
+const detailPhotoUploadLabel = document.getElementById('detail-photo-upload-label');
+const detailPhotoInput = document.getElementById('detail-photo-input');
 const btnDetailSave = document.getElementById('btn-detail-save');
+const detailOwnerActions = document.getElementById('detail-owner-actions');
+const detailFriendActions = document.getElementById('detail-friend-actions');
+const btnDetailCopyVisited = document.getElementById('btn-detail-copy-visited');
+const btnDetailCopyWishlist = document.getElementById('btn-detail-copy-wishlist');
+
+let detailDraftNotesPublic = false;
+let detailDraftPhotosPublic = false;
+let detailDraftPhotos = [];
+
+function renderDetailPhotosGrid(isReadOnly = false) {
+  detailPhotosGrid.innerHTML = '';
+  detailDraftPhotos.forEach((src, idx) => {
+    const item = document.createElement('div');
+    item.className = 'place-photo-thumb';
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = 'Foto luogo';
+    img.addEventListener('click', () => openLightbox(src));
+    item.appendChild(img);
+
+    if (!isReadOnly) {
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'place-photo-remove';
+      rmBtn.textContent = 'x';
+      rmBtn.addEventListener('click', () => {
+        detailDraftPhotos.splice(idx, 1);
+        renderDetailPhotosGrid(false);
+      });
+      item.appendChild(rmBtn);
+    }
+
+    detailPhotosGrid.appendChild(item);
+  });
+}
+
+function syncDetailLockButtons(isReadOnly = false) {
+  detailNoteLockBtn.classList.toggle('hidden', isReadOnly);
+  detailPhotosLockBtn.classList.toggle('hidden', isReadOnly);
+  detailPhotoUploadLabel.classList.toggle('hidden', isReadOnly);
+
+  detailNoteLockBtn.className = `lock-toggle-btn ${detailDraftNotesPublic ? 'is-public' : 'is-private'}`;
+  detailNoteLockBtn.innerHTML = getLockButtonHtml(detailDraftNotesPublic);
+
+  detailPhotosLockBtn.className = `lock-toggle-btn ${detailDraftPhotosPublic ? 'is-public' : 'is-private'}`;
+  detailPhotosLockBtn.innerHTML = getLockButtonHtml(detailDraftPhotosPublic);
+}
+
+if (detailNoteLockBtn) {
+  detailNoteLockBtn.addEventListener('click', () => {
+    detailDraftNotesPublic = !detailDraftNotesPublic;
+    syncDetailLockButtons(false);
+    showToast(detailDraftNotesPublic ? 'Nota resa pubblica' : 'Nota resa privata');
+  });
+}
+
+if (detailPhotosLockBtn) {
+  detailPhotosLockBtn.addEventListener('click', () => {
+    detailDraftPhotosPublic = !detailDraftPhotosPublic;
+    syncDetailLockButtons(false);
+    showToast(detailDraftPhotosPublic ? 'Foto rese pubbliche' : 'Foto rese private');
+  });
+}
+
+if (detailPhotoInput) {
+  detailPhotoInput.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    for (const file of files) {
+      if (detailDraftPhotos.length >= 6) {
+        showToast('Massimo 6 foto per luogo');
+        break;
+      }
+      try {
+        const compressed = await compressPlacePhoto(file, 640);
+        detailDraftPhotos.push(compressed);
+      } catch {
+        showToast('Errore caricamento foto');
+      }
+    }
+    renderDetailPhotosGrid(false);
+  });
+}
 
 function openDetailPage() {
   closeMobileDrawer();
+  const activeList = getActivePlaces();
+  const isFriend = Boolean(viewingProfile);
 
   if (selectedHighlightedPlaceId) {
-    const place = places.find(p => p.id === selectedHighlightedPlaceId);
+    const place = activeList.find(p => p.id === selectedHighlightedPlaceId);
     if (!place) return;
     const flagHtml = getFlagImgHtml(place.countryName || place.name, place.countryCode);
     detailPageTitle.textContent = place.name;
     detailPageSubtitle.innerHTML = place.countryName
       ? `${flagHtml}<span>${place.countryName}</span>`
       : '';
+
     detailDateInput.value = place.date || '';
-    detailNoteInput.value = place.notes || '';
-    btnDetailSave.textContent = 'Salva';
-    btnDetailSave.classList.toggle('is-pink', place.status === 'visited');
+    detailDateInput.readOnly = isFriend;
+
+    if (isFriend) {
+      detailNoteInput.value = place.notesPublic ? (place.notes || 'Nessuna nota') : 'Nota privata';
+      detailNoteInput.readOnly = true;
+      detailDraftPhotos = place.photosPublic && Array.isArray(place.photos) ? [...place.photos] : [];
+      detailOwnerActions.classList.add('hidden');
+      detailFriendActions.classList.remove('hidden');
+      btnDetailCopyVisited.onclick = () => copyFriendPlaceToOwn(place, 'visited');
+      btnDetailCopyWishlist.onclick = () => copyFriendPlaceToOwn(place, 'wishlist');
+    } else {
+      detailNoteInput.value = place.notes || '';
+      detailNoteInput.readOnly = false;
+      detailDraftNotesPublic = Boolean(place.notesPublic);
+      detailDraftPhotosPublic = Boolean(place.photosPublic);
+      detailDraftPhotos = Array.isArray(place.photos) ? [...place.photos] : [];
+      detailOwnerActions.classList.remove('hidden');
+      detailFriendActions.classList.add('hidden');
+      btnDetailSave.textContent = 'Salva';
+      btnDetailSave.classList.toggle('is-pink', place.status === 'visited');
+    }
+
+    syncDetailLockButtons(isFriend);
+    renderDetailPhotosGrid(isFriend);
     detailPageOverlay.classList.remove('hidden');
     return;
   }
 
-  if (pendingMapClickPlace && !pendingMapClickPlace.loading) {
+  if (!isFriend && pendingMapClickPlace && !pendingMapClickPlace.loading) {
     const flagHtml = getFlagImgHtml(
       pendingMapClickPlace.countryName || pendingMapClickPlace.name,
       pendingMapClickPlace.countryCode
@@ -1483,9 +1722,20 @@ function openDetailPage() {
       ${pendingMapClickPlace.countryName ? `${flagHtml}<span>${pendingMapClickPlace.countryName}</span>` : ''}
     `;
     detailDateInput.value = pendingMapClickPlace.date || '';
+    detailDateInput.readOnly = false;
     detailNoteInput.value = pendingMapClickPlace.notes || '';
+    detailNoteInput.readOnly = false;
+    detailDraftNotesPublic = Boolean(pendingMapClickPlace.notesPublic);
+    detailDraftPhotosPublic = Boolean(pendingMapClickPlace.photosPublic);
+    detailDraftPhotos = Array.isArray(pendingMapClickPlace.photos) ? [...pendingMapClickPlace.photos] : [];
+
+    detailOwnerActions.classList.remove('hidden');
+    detailFriendActions.classList.add('hidden');
     btnDetailSave.textContent = currentView === 'wishlist' ? 'Aggiungi a Wishlist' : 'Salva tra i Visitati';
     btnDetailSave.classList.toggle('is-pink', currentView !== 'wishlist');
+
+    syncDetailLockButtons(false);
+    renderDetailPhotosGrid(false);
     detailPageOverlay.classList.remove('hidden');
   }
 }
@@ -1500,6 +1750,8 @@ document.getElementById('btn-detail-cancel').addEventListener('click', closeDeta
 
 document.getElementById('detail-page-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (viewingProfile) return;
+
   const nextDate = detailDateInput.value.trim();
   const nextNotes = detailNoteInput.value.trim();
 
@@ -1508,9 +1760,13 @@ document.getElementById('detail-page-form').addEventListener('submit', async (e)
     if (idx !== -1) {
       places[idx].date = nextDate;
       places[idx].notes = nextNotes;
+      places[idx].notesPublic = detailDraftNotesPublic;
+      places[idx].photos = [...detailDraftPhotos];
+      places[idx].photosPublic = detailDraftPhotosPublic;
       closeDetailPage();
       renderApp();
       await syncUserCloudData();
+      showToast('Dettagli luogo salvati');
     }
     return;
   }
@@ -1518,24 +1774,28 @@ document.getElementById('detail-page-form').addEventListener('submit', async (e)
   if (pendingMapClickPlace && !pendingMapClickPlace.loading) {
     pendingMapClickPlace.date = nextDate;
     pendingMapClickPlace.notes = nextNotes;
+    pendingMapClickPlace.notesPublic = detailDraftNotesPublic;
+    pendingMapClickPlace.photos = [...detailDraftPhotos];
+    pendingMapClickPlace.photosPublic = detailDraftPhotosPublic;
     closeDetailPage();
     await savePendingMapClickPlace(nextDate, nextNotes);
   }
 });
 
+// Search Boxes (Place Search on Own Maps)
 function bindSearchBox(inputEl, resultsEl) {
   let timeoutId = null;
 
   inputEl.addEventListener('input', () => {
     clearTimeout(timeoutId);
-    const query = inputEl.value.trim();
-    if (query.length < 2) {
+    const queryStr = inputEl.value.trim();
+    if (queryStr.length < 2) {
       resultsEl.classList.add('hidden');
       return;
     }
 
     timeoutId = setTimeout(() => {
-      fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&accept-language=it&q=${encodeURIComponent(query)}`)
+      fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&accept-language=it&q=${encodeURIComponent(queryStr)}`)
         .then(res => res.json())
         .then(results => {
           resultsEl.innerHTML = '';
@@ -1575,6 +1835,7 @@ bindSearchBox(document.getElementById('search-input'), document.getElementById('
 bindSearchBox(document.getElementById('mobile-search-input'), document.getElementById('mobile-search-results'));
 
 function selectSearchResult(item) {
+  if (viewingProfile) return;
   closeMobileDrawer();
   pendingMapClickPlace = null;
 
@@ -1612,6 +1873,7 @@ document.getElementById('btn-cancel').addEventListener('click', () => {
 
 document.getElementById('place-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (viewingProfile) return;
 
   const fullTitle = document.getElementById('selected-name').textContent;
   const cleanName = fullTitle.split(' — ')[0];
@@ -1626,7 +1888,10 @@ document.getElementById('place-form').addEventListener('submit', async (e) => {
     status: document.getElementById('place-status').value,
     type: document.getElementById('place-type').value,
     date: document.getElementById('place-date').value.trim(),
-    notes: document.getElementById('place-notes').value.trim()
+    notes: document.getElementById('place-notes').value.trim(),
+    notesPublic: false,
+    photos: [],
+    photosPublic: false
   };
 
   places.push(newPlace);
@@ -1643,6 +1908,7 @@ document.getElementById('place-form').addEventListener('submit', async (e) => {
 });
 
 async function deletePlace(id) {
+  if (viewingProfile) return;
   if (selectedHighlightedPlaceId === id) {
     selectedHighlightedPlaceId = null;
   }
@@ -1651,34 +1917,89 @@ async function deletePlace(id) {
   await syncUserCloudData();
 }
 
-function switchView(nextView) {
-  if (currentView === nextView) {
-    closeMobileDrawer();
-    return;
+// View Switching (5-Icon Navigation: cities, countries, wishlist, explore, profile)
+const mapLayoutEl = document.getElementById('map-layout');
+const explorePageEl = document.getElementById('explore-page');
+const profilePageEl = document.getElementById('profile-page');
+const mobileSearchWrapEl = document.getElementById('mobile-search-wrap');
+const desktopSearchBoxEl = document.getElementById('desktop-search-box');
+const friendBannerEl = document.getElementById('friend-banner');
+const friendBannerAvatarEl = document.getElementById('friend-banner-avatar');
+const friendBannerLabelEl = document.getElementById('friend-banner-label');
+
+function syncNavButtonsState() {
+  document.querySelectorAll('.tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === currentView);
+  });
+}
+
+function updateTopbarChromeForView() {
+  const isMapView = currentView === 'cities' || currentView === 'countries' || currentView === 'wishlist';
+  const isFriend = Boolean(viewingProfile);
+
+  mapLayoutEl.classList.toggle('hidden', !isMapView);
+  explorePageEl.classList.toggle('hidden', currentView !== 'explore');
+  profilePageEl.classList.toggle('hidden', currentView !== 'profile');
+
+  if (mobileSearchWrapEl) {
+    mobileSearchWrapEl.style.visibility = isMapView && !isFriend ? 'visible' : 'hidden';
+  }
+  if (desktopSearchBoxEl) {
+    desktopSearchBoxEl.classList.toggle('hidden', isFriend);
   }
 
+  if (isFriend && currentView !== 'explore') {
+    friendBannerEl.classList.remove('hidden');
+    const initial = getAvatarInitial(viewingProfile.username);
+    if (viewingProfile.avatarDataUrl) {
+      friendBannerAvatarEl.innerHTML = `<img src="${viewingProfile.avatarDataUrl}" alt="" />`;
+    } else {
+      friendBannerAvatarEl.textContent = initial;
+    }
+    friendBannerLabelEl.innerHTML = `Profilo di <strong>@${viewingProfile.username}</strong>`;
+  } else {
+    friendBannerEl.classList.add('hidden');
+  }
+}
+
+function switchView(nextView) {
   currentView = nextView;
   pendingMapClickPlace = null;
   closeDetailPage();
-  document.querySelectorAll('.tab').forEach(b => {
-    b.classList.toggle('active', b.dataset.view === nextView);
-  });
-  if (currentView !== 'countries') {
-    selectedHighlightedState = null;
-  }
-  if (currentView === 'countries') {
-    selectedHighlightedPlaceId = null;
-  }
+  syncNavButtonsState();
+
+  if (currentView !== 'countries') selectedHighlightedState = null;
+  if (currentView === 'countries') selectedHighlightedPlaceId = null;
+
   closeMobileDrawer();
   renderApp();
+
+  if (currentView === 'cities' || currentView === 'countries' || currentView === 'wishlist') {
+    setTimeout(() => map.invalidateSize(), 60);
+  }
 }
 
 document.querySelectorAll('.tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    switchView(btn.dataset.view);
-  });
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 
+document.querySelectorAll('[data-jump-view]').forEach(btn => {
+  btn.addEventListener('click', () => switchView(btn.dataset.jumpView));
+});
+
+document.getElementById('btn-friend-view-profile').addEventListener('click', () => {
+  switchView('profile');
+});
+
+document.getElementById('btn-friend-exit').addEventListener('click', () => {
+  viewingProfile = null;
+  selectedHighlightedPlaceId = null;
+  selectedHighlightedState = null;
+  expandedCountryGroups.clear();
+  switchView('profile');
+});
+
+// Pie Charts
 function setPieSlice(sliceId, ratio) {
   const circumference = 2 * Math.PI * 18;
   const clamped = Math.max(0, Math.min(1, ratio));
@@ -1691,9 +2012,7 @@ function setPieSlice(sliceId, ratio) {
 
 function getTinyMicrostateCoords(stateName) {
   const microKey = normalizeMicrostate(stateName);
-  if (microKey && microstateCoords[microKey]) {
-    return microstateCoords[microKey];
-  }
+  if (microKey && microstateCoords[microKey]) return microstateCoords[microKey];
   return null;
 }
 
@@ -1705,7 +2024,7 @@ function closeSelectionCallout() {
 }
 
 async function savePendingMapClickPlace(overrideDate = null, overrideNotes = null) {
-  if (!pendingMapClickPlace || pendingMapClickPlace.loading) return;
+  if (!pendingMapClickPlace || pendingMapClickPlace.loading || viewingProfile) return;
 
   const dateInput = document.getElementById('callout-date-input');
   const noteInput = document.getElementById('callout-note-input');
@@ -1728,7 +2047,10 @@ async function savePendingMapClickPlace(overrideDate = null, overrideNotes = nul
     status: targetStatus,
     type: pendingMapClickPlace.type,
     date: finalDate,
-    notes: finalNotes
+    notes: finalNotes,
+    notesPublic: Boolean(pendingMapClickPlace.notesPublic),
+    photos: Array.isArray(pendingMapClickPlace.photos) ? [...pendingMapClickPlace.photos] : [],
+    photosPublic: Boolean(pendingMapClickPlace.photosPublic)
   };
 
   places.push(newPlace);
@@ -1741,29 +2063,29 @@ async function savePendingMapClickPlace(overrideDate = null, overrideNotes = nul
 }
 
 async function savePlaceDetails(placeId) {
+  if (viewingProfile) return;
   const dateInput = document.getElementById('callout-date-input');
   const noteInput = document.getElementById('callout-note-input');
   const idx = places.findIndex(p => p.id === placeId);
   if (idx === -1) return;
 
-  if (dateInput) {
-    places[idx].date = dateInput.value.trim();
-  }
-  if (noteInput) {
-    places[idx].notes = noteInput.value.trim();
-  }
+  if (dateInput) places[idx].date = dateInput.value.trim();
+  if (noteInput) places[idx].notes = noteInput.value.trim();
 
   renderApp();
   await syncUserCloudData();
+  showToast('Modifiche salvate');
 }
 
+// Desktop & Mobile Map Callout
 function renderSelectionCallout() {
   const box = document.getElementById('selection-callout');
   if (!box) return;
 
   const palette = VIEW_PALETTE[currentView] || VIEW_PALETTE.cities;
+  const isFriend = Boolean(viewingProfile);
 
-  if ((currentView === 'cities' || currentView === 'wishlist') && pendingMapClickPlace) {
+  if (!isFriend && (currentView === 'cities' || currentView === 'wishlist') && pendingMapClickPlace) {
     if (pendingMapClickPlace.loading) {
       box.classList.remove('hidden');
       box.innerHTML = `
@@ -1801,7 +2123,7 @@ function renderSelectionCallout() {
         <textarea id="callout-note-input" class="callout-textarea" rows="2" placeholder="Scrivi una nota su questo posto...">${pendingMapClickPlace.notes || ''}</textarea>
       </div>
       <div class="callout-actions">
-        <button type="button" class="callout-dots-btn" data-action="open-detail-page" title="Dettagli e note" aria-label="Apri dettagli">⋮</button>
+        <button type="button" class="callout-dots-btn" data-action="open-detail-page" title="Dettagli, foto e privacy" aria-label="Apri dettagli">⋮</button>
         <button type="button" class="${saveBtnClass}" data-action="save-pending-place">${saveBtnLabel}</button>
       </div>
     `;
@@ -1812,8 +2134,9 @@ function renderSelectionCallout() {
   }
 
   if (currentView === 'countries' && selectedHighlightedState) {
+    const activeList = getActivePlaces();
     const targetKey = canonicalStateKey(selectedHighlightedState);
-    const matchingVisited = places.filter(p => {
+    const matchingVisited = activeList.filter(p => {
       if (p.status !== 'visited') return false;
       const kCountry = canonicalStateKey(p.countryName);
       const kPlace = p.type === 'stato' ? canonicalStateKey(p.name) : '';
@@ -1828,13 +2151,32 @@ function renderSelectionCallout() {
         <button type="button" class="callout-close" data-action="close-callout" aria-label="Chiudi">x</button>
       </div>
       <span class="callout-sub">Stato visitato · ${matchingVisited.length} ${matchingVisited.length === 1 ? 'luogo salvato' : 'luoghi salvati'}</span>
+      ${isFriend ? `
+        <div class="callout-actions">
+          <button type="button" class="callout-save is-pink" data-action="copy-state-visited">+ Nei miei Visitati</button>
+          <button type="button" class="callout-save" data-action="copy-state-wishlist">+ Nella mia Wishlist</button>
+        </div>
+      ` : ''}
     `;
     box.querySelector('[data-action="close-callout"]').addEventListener('click', closeSelectionCallout);
+    if (isFriend) {
+      const sampleStatePlace = matchingVisited[0] || {
+        name: selectedHighlightedState,
+        countryName: selectedHighlightedState,
+        countryCode: resolveIsoCode(selectedHighlightedState).toUpperCase(),
+        type: 'stato',
+        lat: 0,
+        lon: 0
+      };
+      box.querySelector('[data-action="copy-state-visited"]').addEventListener('click', () => copyFriendPlaceToOwn(sampleStatePlace, 'visited'));
+      box.querySelector('[data-action="copy-state-wishlist"]').addEventListener('click', () => copyFriendPlaceToOwn(sampleStatePlace, 'wishlist'));
+    }
     return;
   }
 
   if ((currentView === 'cities' || currentView === 'wishlist') && selectedHighlightedPlaceId) {
-    const place = places.find(p => p.id === selectedHighlightedPlaceId);
+    const activeList = getActivePlaces();
+    const place = activeList.find(p => p.id === selectedHighlightedPlaceId);
     if (!place) {
       box.classList.add('hidden');
       box.innerHTML = '';
@@ -1843,6 +2185,52 @@ function renderSelectionCallout() {
 
     const flagHtml = getFlagImgHtml(place.countryName || place.name, place.countryCode);
 
+    if (isFriend) {
+      const visiblePhotos = place.photosPublic && Array.isArray(place.photos) ? place.photos : [];
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="callout-header">
+          <span class="callout-title">${place.name}</span>
+          <button type="button" class="callout-close" data-action="close-callout" aria-label="Chiudi">x</button>
+        </div>
+        ${place.countryName ? `<span class="callout-sub" style="color:${palette.text};">${flagHtml}<span>${place.countryName}</span></span>` : ''}
+        <div class="callout-desktop-fields">
+          ${place.date ? `<span class="callout-sub">Quando: ${place.date}</span>` : ''}
+          ${place.notesPublic && place.notes ? `<div class="callout-readonly-text">${place.notes}</div>` : ''}
+          ${visiblePhotos.length > 0 ? `<div class="place-photos-grid" id="callout-friend-photos"></div>` : ''}
+          <div class="callout-actions">
+            <button type="button" class="callout-save is-pink" data-action="copy-place-visited">+ Visitati</button>
+            <button type="button" class="callout-save" data-action="copy-place-wishlist">+ Wishlist</button>
+          </div>
+        </div>
+        <div class="callout-mobile-dots-row">
+          <button type="button" class="callout-dots-btn" data-action="open-detail-page" title="Dettagli e aggiungi alle tue liste" aria-label="Apri dettagli">⋮</button>
+        </div>
+      `;
+      box.querySelector('[data-action="open-detail-page"]').addEventListener('click', openDetailPage);
+      box.querySelector('[data-action="close-callout"]').addEventListener('click', closeSelectionCallout);
+      const copyVisBtn = box.querySelector('[data-action="copy-place-visited"]');
+      const copyWishBtn = box.querySelector('[data-action="copy-place-wishlist"]');
+      if (copyVisBtn) copyVisBtn.addEventListener('click', () => copyFriendPlaceToOwn(place, 'visited'));
+      if (copyWishBtn) copyWishBtn.addEventListener('click', () => copyFriendPlaceToOwn(place, 'wishlist'));
+
+      const friendPhotosGrid = box.querySelector('#callout-friend-photos');
+      if (friendPhotosGrid) {
+        visiblePhotos.forEach(src => {
+          const thumb = document.createElement('div');
+          thumb.className = 'place-photo-thumb';
+          const img = document.createElement('img');
+          img.src = src;
+          img.alt = 'Foto luogo';
+          img.addEventListener('click', () => openLightbox(src));
+          thumb.appendChild(img);
+          friendPhotosGrid.appendChild(thumb);
+        });
+      }
+      return;
+    }
+
+    const ownPhotos = Array.isArray(place.photos) ? place.photos : [];
     box.classList.remove('hidden');
     box.innerHTML = `
       <div class="callout-header">
@@ -1853,18 +2241,118 @@ function renderSelectionCallout() {
       <div class="callout-desktop-fields">
         <label class="callout-label" for="callout-date-input">Quando</label>
         <input id="callout-date-input" class="callout-input" type="text" value="${(place.date || '').replace(/"/g, '&quot;')}" placeholder="Es. Estate 2025 o 18/11/2026" />
-        <label class="callout-label" for="callout-note-input">Nota</label>
+
+        <div class="privacy-field-header">
+          <label class="callout-label" for="callout-note-input">Nota</label>
+          <button type="button" class="lock-toggle-btn ${place.notesPublic ? 'is-public' : 'is-private'}" data-action="toggle-note-lock">
+            ${getLockButtonHtml(Boolean(place.notesPublic))}
+          </button>
+        </div>
         <textarea id="callout-note-input" class="callout-textarea" rows="2" placeholder="Scrivi una nota su questo posto...">${place.notes || ''}</textarea>
+
+        <div class="privacy-field-header">
+          <span class="callout-label">Foto (${ownPhotos.length}/6)</span>
+          <button type="button" class="lock-toggle-btn ${place.photosPublic ? 'is-public' : 'is-private'}" data-action="toggle-photos-lock">
+            ${getLockButtonHtml(Boolean(place.photosPublic))}
+          </button>
+        </div>
+        <div id="callout-own-photos" class="place-photos-grid"></div>
+        <label class="btn-ghost place-photo-upload-btn">
+          + Aggiungi foto
+          <input id="callout-photo-input" type="file" accept="image/*" multiple hidden />
+        </label>
+
         <div class="callout-actions">
           <button type="button" class="callout-save" data-action="save-callout">Salva</button>
         </div>
       </div>
       <div class="callout-mobile-dots-row">
-        <button type="button" class="callout-dots-btn" data-action="open-detail-page" title="Modifica quando e nota" aria-label="Apri dettagli">⋮</button>
+        <button type="button" class="callout-dots-btn" data-action="open-detail-page" title="Modifica dettagli, foto e privacy" aria-label="Apri dettagli">⋮</button>
       </div>
     `;
+
     box.querySelector('[data-action="open-detail-page"]').addEventListener('click', openDetailPage);
     box.querySelector('[data-action="close-callout"]').addEventListener('click', closeSelectionCallout);
+
+    const noteLockBtn = box.querySelector('[data-action="toggle-note-lock"]');
+    if (noteLockBtn) {
+      noteLockBtn.addEventListener('click', async () => {
+        const idx = places.findIndex(p => p.id === place.id);
+        if (idx === -1) return;
+        places[idx].notesPublic = !places[idx].notesPublic;
+        renderSelectionCallout();
+        await syncUserCloudData();
+        showToast(places[idx].notesPublic ? 'Nota resa pubblica' : 'Nota resa privata');
+      });
+    }
+
+    const photosLockBtn = box.querySelector('[data-action="toggle-photos-lock"]');
+    if (photosLockBtn) {
+      photosLockBtn.addEventListener('click', async () => {
+        const idx = places.findIndex(p => p.id === place.id);
+        if (idx === -1) return;
+        places[idx].photosPublic = !places[idx].photosPublic;
+        renderSelectionCallout();
+        await syncUserCloudData();
+        showToast(places[idx].photosPublic ? 'Foto rese pubbliche' : 'Foto rese private');
+      });
+    }
+
+    const ownPhotosGrid = box.querySelector('#callout-own-photos');
+    if (ownPhotosGrid) {
+      ownPhotos.forEach((src, pIdx) => {
+        const thumb = document.createElement('div');
+        thumb.className = 'place-photo-thumb';
+        const img = document.createElement('img');
+        img.src = src;
+        img.alt = 'Foto luogo';
+        img.addEventListener('click', () => openLightbox(src));
+        thumb.appendChild(img);
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'place-photo-remove';
+        rmBtn.textContent = 'x';
+        rmBtn.addEventListener('click', async () => {
+          const idx = places.findIndex(p => p.id === place.id);
+          if (idx === -1) return;
+          places[idx].photos.splice(pIdx, 1);
+          renderSelectionCallout();
+          await syncUserCloudData();
+          showToast('Foto rimossa');
+        });
+        thumb.appendChild(rmBtn);
+        ownPhotosGrid.appendChild(thumb);
+      });
+    }
+
+    const calloutPhotoInput = box.querySelector('#callout-photo-input');
+    if (calloutPhotoInput) {
+      calloutPhotoInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        const idx = places.findIndex(p => p.id === place.id);
+        if (idx === -1) return;
+        if (!Array.isArray(places[idx].photos)) places[idx].photos = [];
+
+        for (const file of files) {
+          if (places[idx].photos.length >= 6) {
+            showToast('Massimo 6 foto per luogo');
+            break;
+          }
+          try {
+            const compressed = await compressPlacePhoto(file, 640);
+            places[idx].photos.push(compressed);
+          } catch {
+            showToast('Errore caricamento foto');
+          }
+        }
+        renderSelectionCallout();
+        await syncUserCloudData();
+        showToast('Foto aggiunta al luogo');
+      });
+    }
+
     const saveCalloutBtn = box.querySelector('[data-action="save-callout"]');
     if (saveCalloutBtn) {
       saveCalloutBtn.addEventListener('click', () => savePlaceDetails(place.id));
@@ -1890,7 +2378,8 @@ function toggleHighlightState(stateName) {
 }
 
 function selectWithThresholdZoomPlace(placeId) {
-  const place = places.find(p => p.id === placeId);
+  const activeList = getActivePlaces();
+  const place = activeList.find(p => p.id === placeId);
   if (!place) return;
 
   pendingMapClickPlace = null;
@@ -1912,7 +2401,286 @@ function selectWithThresholdZoomPlace(placeId) {
   renderApp();
 }
 
+// Explore Users Page Logic
+const exploreUserInput = document.getElementById('explore-user-input');
+const exploreResultsList = document.getElementById('explore-results-list');
+let exploreSearchTimeout = null;
+
+async function searchUsersByUsername(prefixQuery = '') {
+  if (!exploreResultsList) return;
+  const cleanPrefix = sanitizeUsername(prefixQuery);
+  exploreResultsList.innerHTML = '<span class="place-meta">Ricerca utenti...</span>';
+
+  try {
+    const usersCol = collection(db, 'users');
+    let q;
+    if (cleanPrefix) {
+      q = query(
+        usersCol,
+        where('usernameLower', '>=', cleanPrefix),
+        where('usernameLower', '<=', cleanPrefix + '\uf8ff'),
+        limit(20)
+      );
+    } else {
+      q = query(usersCol, where('isPublic', '==', true), limit(20));
+    }
+
+    const snap = await getDocs(q);
+    exploreResultsList.innerHTML = '';
+
+    const results = [];
+    snap.forEach(docSnap => {
+      if (docSnap.id !== currentUser?.uid) {
+        results.push({ uid: docSnap.id, ...docSnap.data() });
+      }
+    });
+
+    if (results.length === 0) {
+      exploreResultsList.innerHTML = '<span class="place-meta">Nessun utente trovato.</span>';
+      return;
+    }
+
+    results.forEach(u => {
+      const uname = u.username || 'utente';
+      const isPub = Boolean(u.isPublic);
+      const card = document.createElement('div');
+      card.className = 'user-result-card';
+
+      const left = document.createElement('div');
+      left.className = 'user-result-left';
+
+      const avatar = document.createElement('div');
+      avatar.className = 'user-result-avatar';
+      if (u.avatarDataUrl) {
+        avatar.innerHTML = `<img src="${u.avatarDataUrl}" alt="" />`;
+      } else {
+        avatar.textContent = getAvatarInitial(uname);
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'user-result-meta';
+      meta.innerHTML = `
+        <span class="user-result-name">@${uname}</span>
+        <span class="user-result-bio">${isPub ? (u.bio || 'Profilo pubblico') : 'Account privato'}</span>
+      `;
+
+      left.appendChild(avatar);
+      left.appendChild(meta);
+      card.appendChild(left);
+
+      if (isPub) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn-primary';
+        openBtn.textContent = 'Vedi profilo';
+        openBtn.addEventListener('click', () => {
+          viewingProfile = {
+            uid: u.uid,
+            username: uname,
+            bio: u.bio || '',
+            avatarDataUrl: u.avatarDataUrl || '',
+            top3: Array.isArray(u.top3) ? u.top3 : ['', '', ''],
+            places: Array.isArray(u.places) ? u.places : []
+          };
+          selectedHighlightedPlaceId = null;
+          selectedHighlightedState = null;
+          expandedCountryGroups.clear();
+          switchView('profile');
+        });
+        card.appendChild(openBtn);
+      } else {
+        const privTag = document.createElement('span');
+        privTag.className = 'user-private-tag';
+        privTag.textContent = 'Privato';
+        card.appendChild(privTag);
+      }
+
+      exploreResultsList.appendChild(card);
+    });
+  } catch {
+    exploreResultsList.innerHTML = '<span class="place-meta">Impossibile caricare gli utenti ora.</span>';
+  }
+}
+
+if (exploreUserInput) {
+  exploreUserInput.addEventListener('input', () => {
+    clearTimeout(exploreSearchTimeout);
+    exploreSearchTimeout = setTimeout(() => {
+      searchUsersByUsername(exploreUserInput.value);
+    }, 300);
+  });
+}
+
+// Profile Page Logic (Own & Friend Public Profile)
+const profileHeroAvatarBtn = document.getElementById('profile-hero-avatar-btn');
+const profileHeroUsername = document.getElementById('profile-hero-username');
+const profileVisibilityBadge = document.getElementById('profile-visibility-badge');
+const profileStatStates = document.getElementById('profile-stat-states');
+const profileStatCities = document.getElementById('profile-stat-cities');
+const profileStatWishlist = document.getElementById('profile-stat-wishlist');
+const btnProfileOpenAccount = document.getElementById('btn-profile-open-account');
+
+const btnEditBio = document.getElementById('btn-edit-bio');
+const profileBioDisplay = document.getElementById('profile-bio-display');
+const profileBioForm = document.getElementById('profile-bio-form');
+const profileBioInput = document.getElementById('profile-bio-input');
+const btnCancelBio = document.getElementById('btn-cancel-bio');
+
+const btnEditTop3 = document.getElementById('btn-edit-top3');
+const profileTop3List = document.getElementById('profile-top3-list');
+const profileTop3Form = document.getElementById('profile-top3-form');
+const top3Slot1 = document.getElementById('top3-slot-1');
+const top3Slot2 = document.getElementById('top3-slot-2');
+const top3Slot3 = document.getElementById('top3-slot-3');
+const btnCancelTop3 = document.getElementById('btn-cancel-top3');
+
+function renderProfilePage() {
+  const isFriend = Boolean(viewingProfile);
+  const targetUsername = isFriend ? viewingProfile.username : userUsername;
+  const targetAvatar = isFriend ? viewingProfile.avatarDataUrl : userAvatarDataUrl;
+  const targetBio = isFriend ? viewingProfile.bio : userBio;
+  const targetTop3 = isFriend ? viewingProfile.top3 : userTop3;
+  const targetPlaces = getActivePlaces();
+
+  const visitedList = targetPlaces.filter(p => p.status === 'visited');
+  const wishlistList = targetPlaces.filter(p => p.status === 'wishlist');
+  const statesCount = getUniqueStatesMap(visitedList).size;
+  const citiesCount = visitedList.filter(isCityOrMicrostateEntry).length;
+
+  if (targetAvatar) {
+    profileHeroAvatarBtn.innerHTML = `<img src="${targetAvatar}" alt="Foto profilo" />`;
+    profileHeroAvatarBtn.onclick = () => openLightbox(targetAvatar);
+  } else {
+    profileHeroAvatarBtn.textContent = getAvatarInitial(targetUsername);
+    profileHeroAvatarBtn.onclick = null;
+  }
+
+  profileHeroUsername.textContent = `@${targetUsername || 'utente'}`;
+  profileStatStates.textContent = String(statesCount);
+  profileStatCities.textContent = String(citiesCount);
+  profileStatWishlist.textContent = String(wishlistList.length);
+
+  if (isFriend) {
+    profileVisibilityBadge.textContent = 'Pubblico';
+    profileVisibilityBadge.classList.add('is-public');
+    btnProfileOpenAccount.classList.add('hidden');
+    btnEditBio.classList.add('hidden');
+    btnEditTop3.classList.add('hidden');
+    profileBioForm.classList.add('hidden');
+    profileTop3Form.classList.add('hidden');
+  } else {
+    profileVisibilityBadge.textContent = userIsPublic ? 'Pubblico' : 'Privato';
+    profileVisibilityBadge.classList.toggle('is-public', userIsPublic);
+    btnProfileOpenAccount.classList.remove('hidden');
+    btnEditBio.classList.remove('hidden');
+    btnEditTop3.classList.remove('hidden');
+  }
+
+  profileBioDisplay.textContent = targetBio ? targetBio : 'Nessuna biografia inserita.';
+
+  profileTop3List.innerHTML = '';
+  const validTop3Items = (targetTop3 || [])
+    .map(placeId => visitedList.find(p => p.id === placeId))
+    .filter(Boolean);
+
+  if (validTop3Items.length === 0) {
+    profileTop3List.innerHTML = '<span class="place-meta">Nessun posto selezionato nella Top 3.</span>';
+  } else {
+    validTop3Items.forEach((place, idx) => {
+      const flagHtml = getFlagImgHtml(place.countryName || place.name, place.countryCode);
+      const row = document.createElement('div');
+      row.className = 'top3-item';
+      row.innerHTML = `
+        <span class="top3-rank">${idx + 1}</span>
+        ${flagHtml}
+        <div>
+          <div class="top3-place-name">${place.name}</div>
+          ${place.countryName && place.countryName !== place.name ? `<div class="top3-place-sub">${place.countryName}</div>` : ''}
+        </div>
+      `;
+      profileTop3List.appendChild(row);
+    });
+  }
+}
+
+if (btnEditBio) {
+  btnEditBio.addEventListener('click', () => {
+    if (viewingProfile) return;
+    profileBioInput.value = userBio || '';
+    profileBioDisplay.classList.add('hidden');
+    profileBioForm.classList.remove('hidden');
+  });
+}
+
+if (btnCancelBio) {
+  btnCancelBio.addEventListener('click', () => {
+    profileBioForm.classList.add('hidden');
+    profileBioDisplay.classList.remove('hidden');
+  });
+}
+
+if (profileBioForm) {
+  profileBioForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (viewingProfile) return;
+    userBio = profileBioInput.value.trim();
+    profileBioForm.classList.add('hidden');
+    profileBioDisplay.classList.remove('hidden');
+    renderProfilePage();
+    await syncUserCloudData();
+    showToast('Biografia aggiornata');
+  });
+}
+
+if (btnEditTop3) {
+  btnEditTop3.addEventListener('click', () => {
+    if (viewingProfile) return;
+    const visitedList = places
+      .filter(p => p.status === 'visited')
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'it'));
+
+    [top3Slot1, top3Slot2, top3Slot3].forEach((sel, idx) => {
+      sel.innerHTML = '<option value="">— Nessuno —</option>';
+      visitedList.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.countryName && p.countryName !== p.name
+          ? `${p.name} (${p.countryName})`
+          : p.name;
+        if (userTop3[idx] === p.id) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    });
+
+    profileTop3List.classList.add('hidden');
+    profileTop3Form.classList.remove('hidden');
+  });
+}
+
+if (btnCancelTop3) {
+  btnCancelTop3.addEventListener('click', () => {
+    profileTop3Form.classList.add('hidden');
+    profileTop3List.classList.remove('hidden');
+  });
+}
+
+if (profileTop3Form) {
+  profileTop3Form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (viewingProfile) return;
+    userTop3 = [top3Slot1.value, top3Slot2.value, top3Slot3.value];
+    profileTop3Form.classList.add('hidden');
+    profileTop3List.classList.remove('hidden');
+    renderProfilePage();
+    await syncUserCloudData();
+    showToast('Top 3 salvata');
+  });
+}
+
+// Main Render Loop
 function renderApp() {
+  updateTopbarChromeForView();
+
   markersLayer.clearLayers();
   microstateHighlightLayer.clearLayers();
   previewPinLayer.clearLayers();
@@ -1921,10 +2689,11 @@ function renderApp() {
     geoLayer = null;
   }
 
-  const palette = VIEW_PALETTE[currentView] || VIEW_PALETTE.cities;
-  const visitedPlaces = places.filter(p => p.status === 'visited');
-  const wishlistPlaces = places.filter(p => p.status === 'wishlist');
-  const combinedPlaces = places.filter(p => p.status === 'visited' || p.status === 'wishlist');
+  const activePlaces = getActivePlaces();
+  const isFriend = Boolean(viewingProfile);
+  const visitedPlaces = activePlaces.filter(p => p.status === 'visited');
+  const wishlistPlaces = activePlaces.filter(p => p.status === 'wishlist');
+  const combinedPlaces = activePlaces.filter(p => p.status === 'visited' || p.status === 'wishlist');
 
   const visitedStatesMap = getUniqueStatesMap(visitedPlaces);
   const visitedStateKeys = new Set(visitedStatesMap.keys());
@@ -1935,15 +2704,16 @@ function renderApp() {
 
   const mainSlice = document.getElementById('pie-slice');
   if (mainSlice) {
-    mainSlice.setAttribute('stroke', palette.main);
+    mainSlice.setAttribute('stroke', currentView === 'countries' ? '#f97316' : '#e11d8a');
   }
 
   const statPercentEl = document.getElementById('stat-percent');
   const statCountriesEl = document.getElementById('stat-countries');
+  const pieColor = currentView === 'countries' ? '#ea580c' : '#db2777';
   statPercentEl.textContent = `${percentage}%`;
   statCountriesEl.textContent = `${matchedCountriesCount} / ${TOTAL_COUNTRIES} Stati`;
-  statPercentEl.style.color = palette.text;
-  statCountriesEl.style.color = palette.text;
+  statPercentEl.style.color = pieColor;
+  statCountriesEl.style.color = pieColor;
   document.getElementById('stat-places').textContent = `${visitedPlaces.length} luoghi visitati`;
   setPieSlice('pie-slice', ratio);
 
@@ -1969,6 +2739,16 @@ function renderApp() {
   } else {
     visitedPieBox.classList.remove('is-inactive');
     wishlistPieBox.classList.add('is-inactive');
+  }
+
+  if (currentView === 'profile') {
+    renderProfilePage();
+    return;
+  }
+
+  if (currentView === 'explore') {
+    searchUsersByUsername(exploreUserInput ? exploreUserInput.value : '');
+    return;
   }
 
   const sortedStatesList = Array.from(visitedStatesMap.values()).sort((a, b) =>
@@ -2001,6 +2781,16 @@ function renderApp() {
               opacity: 1,
               color: '#d6cfc2',
               fillOpacity: 0.45
+            };
+          }
+
+          if (isFriend) {
+            return {
+              fillColor: isHighlighted ? '#71717a' : '#a1a1aa',
+              weight: isHighlighted ? 2.5 : 1.5,
+              opacity: 1,
+              color: '#ea580c',
+              fillOpacity: isHighlighted ? 0.78 : (selectedHighlightedState ? 0.35 : 0.6)
             };
           }
 
@@ -2044,9 +2834,9 @@ function renderApp() {
       if (coords) {
         const pulseMarker = L.circleMarker(coords, {
           radius: 10,
-          color: '#9a3412',
+          color: isFriend ? '#ea580c' : '#9a3412',
           weight: 2.5,
-          fillColor: '#ea580c',
+          fillColor: isFriend ? '#71717a' : '#ea580c',
           fillOpacity: 0.85
         }).addTo(microstateHighlightLayer);
         pulseMarker.bindPopup(`<strong>${selectedHighlightedState}</strong>`);
@@ -2063,7 +2853,7 @@ function renderApp() {
     renderGroupedByCountryList(wishlistPlaces, 'Wishlist', 'wishlist');
   }
 
-  if ((currentView === 'cities' || currentView === 'wishlist') && pendingMapClickPlace) {
+  if (!isFriend && (currentView === 'cities' || currentView === 'wishlist') && pendingMapClickPlace) {
     L.marker([pendingMapClickPlace.lat, pendingMapClickPlace.lon], {
       icon: previewCandidateIcon,
       interactive: false
@@ -2118,12 +2908,6 @@ function renderStatesSidebarList(stateNames) {
 
 function addMarkerToMap(place, icon) {
   const marker = L.marker([place.lat, place.lon], { icon }).addTo(markersLayer);
-  marker.bindPopup(`
-    <strong>${place.name}</strong><br/>
-    <small>${place.countryName}</small>
-    ${place.date ? `<br/><span>${place.date}</span>` : ''}
-    ${place.notes ? `<p style="margin-top:4px;">${place.notes}</p>` : ''}
-  `);
   marker.on('click', (ev) => {
     L.DomEvent.stopPropagation(ev);
     pendingMapClickPlace = null;
@@ -2134,6 +2918,7 @@ function addMarkerToMap(place, icon) {
 }
 
 function renderGroupedByCountryList(list, title, viewKey) {
+  const isFriend = Boolean(viewingProfile);
   const palette = VIEW_PALETTE[viewKey] || VIEW_PALETTE.cities;
   const listTitleEl = document.getElementById('list-title');
   listTitleEl.textContent = `${title} (${list.length})`;
@@ -2237,14 +3022,25 @@ function renderGroupedByCountryList(list, title, viewKey) {
           ${place.date ? `<span class="place-meta">${place.date}</span>` : ''}
         `;
         infoDiv.addEventListener('click', () => selectWithThresholdZoomPlace(place.id));
-
-        const delBtn = document.createElement('button');
-        delBtn.className = 'delete-btn';
-        delBtn.textContent = 'Elimina';
-        delBtn.addEventListener('click', () => deletePlace(place.id));
-
         itemLi.appendChild(infoDiv);
-        itemLi.appendChild(delBtn);
+
+        if (isFriend) {
+          const addBtn = document.createElement('button');
+          addBtn.type = 'button';
+          addBtn.className = 'delete-btn';
+          addBtn.style.color = viewKey === 'wishlist' ? '#059669' : '#db2777';
+          addBtn.textContent = '+ Salva';
+          addBtn.addEventListener('click', () => copyFriendPlaceToOwn(place, viewKey === 'wishlist' ? 'wishlist' : 'visited'));
+          itemLi.appendChild(addBtn);
+        } else {
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'delete-btn';
+          delBtn.textContent = 'Elimina';
+          delBtn.addEventListener('click', () => deletePlace(place.id));
+          itemLi.appendChild(delBtn);
+        }
+
         itemsUl.appendChild(itemLi);
       });
 
@@ -2255,6 +3051,7 @@ function renderGroupedByCountryList(list, title, viewKey) {
   });
 }
 
+// Export / Import JSON
 function exportPlacesJson() {
   closeDesktopMenu();
   closeMobileDrawer();
@@ -2281,10 +3078,10 @@ async function importPlacesFile(file) {
         expandedCountryGroups.clear();
         renderApp();
         await syncUserCloudData();
-        alert("Backup importato nel cloud.");
+        showToast("Backup importato nel cloud");
       }
     } catch {
-      alert("File non valido.");
+      showToast("File JSON non valido");
     }
   };
   reader.readAsText(file);
