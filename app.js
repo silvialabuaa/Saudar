@@ -24,14 +24,13 @@ import {
   limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Configurazione Firebase (sostituisci con i dati del tuo progetto)
 const firebaseConfig = {
-  apiKey: "INSERISCI_API_KEY",
-  authDomain: "INSERISCI_AUTH_DOMAIN",
-  projectId: "INSERISCI_PROJECT_ID",
-  storageBucket: "INSERISCI_STORAGE_BUCKET",
-  messagingSenderId: "INSERISCI_MESSAGING_SENDER_ID",
-  appId: "INSERISCI_APP_ID"
+  apiKey: "AIzaSyCFBP2d4WrhRSODgU5cLvSvOI9NVJXv-GQ",
+  authDomain: "saudar-640d5.firebaseapp.com",
+  projectId: "saudar-640d5",
+  storageBucket: "saudar-640d5.firebasestorage.app",
+  messagingSenderId: "143462619088",
+  appId: "1:143462619088:web:eded5d361bf04dbb35cbd5"
 };
 
 const app = initializeApp(firebaseConfig);
