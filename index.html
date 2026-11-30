@@ -1,301 +1,309 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="it">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Saudar — I miei viaggi</title>
+  <title>Saudar — Diario di Viaggio</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
 
-  <!-- Schermata di Accesso / Registrazione -->
-  <div id="auth-screen" class="auth-screen">
+  <!-- Schermata Login / Registrazione -->
+  <section id="auth-screen" class="auth-screen">
     <div class="auth-card">
-      <h1>Saudar</h1>
+      <h1 class="auth-brand">Saudar</h1>
       <p id="auth-subtitle" class="auth-subtitle">Accedi al tuo profilo di viaggio</p>
 
-      <form id="auth-form" class="auth-form">
-        <div class="form-group">
-          <label for="auth-email">Email</label>
-          <input type="email" id="auth-email" required placeholder="nome@esempio.com" autocomplete="email" />
-        </div>
+      <form id="auth-form" class="auth-form" novalidate>
+        <label class="auth-label" for="auth-email">Email</label>
+        <input id="auth-email" type="email" class="auth-input" placeholder="nome@esempio.it" required autocomplete="email" />
 
-        <div class="form-group">
-          <label for="auth-password">Password</label>
-          <input type="password" id="auth-password" required placeholder="Almeno 6 caratteri" autocomplete="current-password" />
-        </div>
+        <label class="auth-label" for="auth-password">Password</label>
+        <input id="auth-password" type="password" class="auth-input" placeholder="••••••••" required autocomplete="current-password" />
 
-        <p id="auth-error" class="auth-error hidden"></p>
+        <p id="auth-error" class="auth-error hidden" role="alert"></p>
 
-        <button type="submit" id="auth-submit-btn" class="btn-primary auth-submit">Accedi</button>
+        <button id="auth-submit-btn" type="submit" class="btn-primary auth-submit">Accedi</button>
       </form>
 
-      <div class="auth-switch">
+      <div class="auth-switch-row">
         <span id="auth-switch-text">Non hai ancora un account?</span>
-        <button type="button" id="auth-switch-btn" class="link-btn">Registrati</button>
+        <button id="auth-switch-btn" type="button" class="auth-link-btn">Registrati</button>
       </div>
     </div>
-  </div>
+  </section>
 
-  <!-- Configurazione Iniziale Post-Registrazione -->
+  <!-- Modal Onboarding Post-Registrazione -->
   <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
     <div class="modal-card onboarding-card">
       <div class="modal-header">
-        <h2 id="onboarding-title">Configura il tuo profilo</h2>
+        <div>
+          <h2 id="onboarding-title" class="modal-title">Completa il tuo profilo</h2>
+          <p class="onboarding-subtitle">Scegli il tuo nome utente e la visibilità iniziale.</p>
+        </div>
       </div>
-      <p class="account-hint">Nome utente e visibilità del profilo sono obbligatori. Foto e biografia sono facoltativi e puoi saltarli.</p>
 
-      <form id="onboarding-form" class="account-form">
-        <div class="form-group">
-          <label for="onboarding-username">Nome utente (obbligatorio)</label>
-          <input type="text" id="onboarding-username" required placeholder="es. silvia.travels" autocomplete="username" />
+      <form id="onboarding-form" class="onboarding-form" novalidate>
+        <div class="onboarding-field">
+          <label class="auth-label" for="onboarding-username">Nome utente *</label>
+          <input id="onboarding-username" type="text" class="auth-input" placeholder="es. silvia_viaggi" required maxlength="30" />
         </div>
 
-        <div class="form-group">
-          <span class="account-label">Visibilità profilo (obbligatoria)</span>
-          <div class="choice-row">
-            <label class="choice-option">
+        <div class="onboarding-field">
+          <span class="auth-label">Visibilità del profilo</span>
+          <div class="visibility-choice-group">
+            <label class="visibility-choice">
               <input type="radio" name="onboarding-visibility" value="private" checked />
-              <span>Privato</span>
+              <span>
+                <strong>Privato</strong>
+                <small>Solo tu (e gli amici approvati) potete vedere i tuoi viaggi</small>
+              </span>
             </label>
-            <label class="choice-option">
+            <label class="visibility-choice">
               <input type="radio" name="onboarding-visibility" value="public" />
-              <span>Pubblico</span>
+              <span>
+                <strong>Pubblico</strong>
+                <small>Chiunque può esplorare il tuo profilo e le tue mappe</small>
+              </span>
             </label>
           </div>
         </div>
 
-        <div class="form-group">
-          <span class="account-label">Foto profilo (facoltativa)</span>
-          <div class="avatar-editor-row">
-            <div id="onboarding-avatar-preview" class="avatar-preview">S</div>
-            <div class="avatar-editor-actions">
-              <label class="btn-ghost avatar-upload-btn">
-                Carica foto
-                <input type="file" id="onboarding-avatar-input" accept="image/*" hidden />
-              </label>
-              <button type="button" id="btn-onboarding-skip-avatar" class="link-btn">Salta foto</button>
+        <div class="onboarding-field">
+          <span class="auth-label">Foto profilo (opzionale)</span>
+          <div class="onboarding-avatar-row">
+            <div id="onboarding-avatar-preview" class="avatar-circle avatar-lg">U</div>
+            <div class="onboarding-avatar-actions">
+              <label class="btn-ghost file-btn" for="onboarding-avatar-input">Carica foto</label>
+              <input id="onboarding-avatar-input" type="file" accept="image/*" class="hidden" />
+              <button id="btn-onboarding-skip-avatar" type="button" class="plain-action-btn">Salta foto</button>
             </div>
           </div>
         </div>
 
-        <div class="form-group">
-          <label for="onboarding-bio">Biografia (facoltativa)</label>
-          <textarea id="onboarding-bio" rows="3" maxlength="240" placeholder="Scrivi una breve biografia..."></textarea>
+        <div class="onboarding-field">
+          <label class="auth-label" for="onboarding-bio">Biografia (opzionale)</label>
+          <textarea id="onboarding-bio" class="callout-textarea" rows="2" maxlength="180" placeholder="Racconta in breve i tuoi viaggi..."></textarea>
         </div>
 
-        <p id="onboarding-error" class="account-feedback is-error hidden"></p>
+        <p id="onboarding-error" class="auth-error hidden" role="alert"></p>
 
-        <div class="account-actions onboarding-actions">
-          <button type="submit" id="btn-onboarding-save" class="btn-primary">Completa profilo</button>
-          <button type="button" id="btn-onboarding-skip-optional" class="btn-ghost">Salta foto e bio</button>
+        <div class="onboarding-footer">
+          <button id="btn-onboarding-skip-optional" type="button" class="btn-ghost">Salta facoltativi</button>
+          <button type="submit" class="btn-primary">Salva e continua</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Applicazione Principale -->
+  <!-- App Principale -->
   <div id="app-shell" class="app-shell hidden">
-    <!-- Barra Superiore Unica -->
     <header class="topbar">
       <div class="topbar-left">
-        <div class="mobile-header-row">
-          <button type="button" id="btn-menu-toggle" class="plain-menu-btn mobile-only" aria-label="Apri menu" aria-expanded="false">☰</button>
-          <span class="brand-title">Saudar</span>
-        </div>
-
-        <div id="mobile-search-wrap" class="mobile-search-wrap mobile-only">
-          <input type="text" id="mobile-search-input" class="mobile-search-input" placeholder="Cerca luogo…" autocomplete="off" />
-          <ul id="mobile-search-results" class="search-results mobile-search-results hidden"></ul>
+        <button id="btn-menu-toggle" type="button" class="icon-btn mobile-only" aria-label="Apri menu" aria-expanded="false">☰</button>
+        <span class="brand">Saudar</span>
+        <div class="search-wrapper desktop-only">
+          <input id="search-input" type="text" placeholder="Cerca città, comune o stato..." autocomplete="off" />
+          <ul id="search-results" class="search-results hidden"></ul>
         </div>
       </div>
 
-      <nav class="tabs" aria-label="Navigazione principale">
-        <button type="button" class="tab" data-view="cities" title="Città e comuni" aria-label="Città e comuni">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 21h18"></path>
-            <path d="M5 21V7l7-4 7 4v14"></path>
-            <path d="M9 10h1"></path>
-            <path d="M14 10h1"></path>
-            <path d="M9 14h1"></path>
-            <path d="M14 14h1"></path>
-          </svg>
-        </button>
-        <button type="button" class="tab" data-view="countries" title="Stati visitati" aria-label="Stati visitati">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"></circle>
-            <path d="M2 12h20"></path>
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-          </svg>
-        </button>
-        <button type="button" class="tab" data-view="wishlist" title="Wishlist" aria-label="Wishlist">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-          </svg>
-        </button>
-        <button type="button" id="btn-open-post-modal" class="tab" title="Pubblica nota o foto" aria-label="Pubblica nota o foto">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-        </button>
-        <button type="button" class="tab" data-view="explore" title="Esplora viaggiatori" aria-label="Esplora viaggiatori">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="M21 21l-4.35-4.35"></path>
-          </svg>
-        </button>
-        <button type="button" class="tab active" data-view="profile" title="Profilo" aria-label="Profilo">
-          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <nav class="tabs" aria-label="Sezioni principali">
+        <button class="tab active" data-view="profile" title="Profilo" aria-label="Profilo">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 21a8 8 0 0 0-16 0"></path>
             <circle cx="12" cy="8" r="4"></circle>
           </svg>
+          <span class="tab-label">Profilo</span>
+        </button>
+
+        <button class="tab" data-view="cities" title="Città" aria-label="Città">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V21h14V9.5"></path>
+            <path d="M10 21v-6h4v6"></path>
+          </svg>
+          <span class="tab-label">Città</span>
+        </button>
+
+        <button class="tab" data-view="countries" title="Stati" aria-label="Stati">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M3 12h18"></path>
+            <path d="M12 3a14.5 14.5 0 0 1 0 18"></path>
+            <path d="M12 3a14.5 14.5 0 0 0 0 18"></path>
+          </svg>
+          <span class="tab-label">Stati</span>
+        </button>
+
+        <button class="tab" data-view="wishlist" title="Wishlist" aria-label="Wishlist">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20.5s-7-4.35-9.2-8.55C1.1 8.65 3.3 5 6.9 5c2.05 0 3.4 1.05 4.1 2.2.7-1.15 2.05-2.2 4.1-2.2 3.6 0 5.8 3.65 4.1 6.95-2.2 4.2-9.2 8.55-9.2 8.55z"></path>
+          </svg>
+          <span class="tab-label">Wishlist</span>
+        </button>
+
+        <button class="tab" data-view="explore" title="Esplora" aria-label="Esplora">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <span class="tab-label">Esplora</span>
         </button>
       </nav>
 
-      <div class="topbar-right desktop-only">
-        <button type="button" id="desktop-avatar-btn" class="avatar-btn" title="Il mio profilo" aria-label="Il mio profilo">S</button>
-        <div class="menu-anchor">
-          <button type="button" id="btn-desktop-menu-toggle" class="plain-menu-btn" title="Menu" aria-label="Menu" aria-expanded="false">☰</button>
-          <div id="desktop-menu-dropdown" class="desktop-menu-dropdown hidden" role="menu">
-            <button type="button" id="btn-account-desktop" class="menu-item-btn" role="menuitem">Account</button>
-            <button type="button" id="btn-export-desktop" class="menu-item-btn" role="menuitem">Esporta JSON</button>
-            <label class="menu-item-btn menu-file-label" role="menuitem">
-              Importa JSON
-              <input type="file" id="btn-import-desktop" accept=".json,application/json" hidden />
+      <div class="topbar-actions">
+        <button id="btn-open-post-modal" type="button" class="composer-plus-btn" title="Nuova recensione, nota o foto" aria-label="Nuova recensione, nota o foto">+</button>
+
+        <button id="desktop-avatar-btn" type="button" class="avatar-circle avatar-sm desktop-only" title="Vai al tuo profilo" aria-label="Vai al tuo profilo">U</button>
+
+        <div class="menu-anchor desktop-only">
+          <button id="btn-desktop-menu-toggle" type="button" class="icon-btn" aria-label="Menu account" aria-expanded="false">☰</button>
+          <div id="desktop-menu-dropdown" class="dropdown-menu hidden" role="menu">
+            <button id="btn-account-desktop" type="button" class="dropdown-item" role="menuitem">Account</button>
+            <button id="btn-export-desktop" type="button" class="dropdown-item" role="menuitem">Esporta JSON</button>
+            <label class="dropdown-item file-menu-item" role="menuitem">
+              <span>Importa JSON</span>
+              <input id="btn-import-desktop" type="file" accept="application/json" class="hidden" />
             </label>
-            <div class="menu-divider"></div>
-            <button type="button" id="btn-logout-desktop" class="menu-item-btn danger" role="menuitem">Esci</button>
+            <div class="dropdown-divider"></div>
+            <button id="btn-logout-desktop" type="button" class="dropdown-item danger" role="menuitem">Esci</button>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- Banner quando si visita il profilo di un altro utente -->
+    <!-- Drawer Mobile -->
+    <div id="mobile-drawer" class="mobile-drawer hidden" role="dialog" aria-modal="true" aria-label="Menu">
+      <div class="mobile-drawer-panel">
+        <div class="mobile-drawer-header">
+          <div class="mobile-drawer-user">
+            <button id="mobile-avatar-btn" type="button" class="avatar-circle avatar-md" aria-label="Vai al profilo">U</button>
+            <div>
+              <div id="mobile-drawer-username" class="mobile-drawer-name">Utente</div>
+              <div class="mobile-drawer-sub">Profilo personale</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mobile-drawer-actions">
+          <button id="btn-account-mobile" type="button" class="drawer-action-btn">Account</button>
+          <button id="btn-export-mobile" type="button" class="drawer-action-btn">Esporta JSON</button>
+          <button id="btn-import-mobile" type="button" class="drawer-action-btn">Importa JSON</button>
+          <input id="file-import-mobile" type="file" accept="application/json" class="hidden" />
+          <div class="drawer-divider"></div>
+          <button id="btn-logout-mobile" type="button" class="drawer-action-btn danger">Esci</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Banner Modalità Amico / Altro Utente -->
     <div id="friend-banner" class="friend-banner hidden">
       <div class="friend-banner-left">
-        <span id="friend-banner-avatar" class="friend-banner-avatar">U</span>
-        <span id="friend-banner-label" class="friend-banner-label"></span>
+        <span id="friend-banner-avatar" class="avatar-circle avatar-xs">A</span>
+        <span id="friend-banner-label" class="friend-banner-text">Stai visualizzando il profilo di @utente</span>
       </div>
-      <div class="friend-banner-actions">
-        <button type="button" id="btn-friend-view-profile" class="plain-action-btn">Profilo</button>
-        <button type="button" id="btn-friend-exit" class="btn-primary friend-banner-btn">Torna al mio profilo</button>
-      </div>
-    </div>
-
-    <!-- Drawer Mobile (Menu ☰) -->
-    <div id="mobile-drawer" class="mobile-drawer hidden">
-      <div class="mobile-drawer-panel">
-        <div class="mobile-drawer-profile">
-          <button type="button" id="mobile-avatar-btn" class="avatar-btn" title="Il mio profilo" aria-label="Il mio profilo">S</button>
-          <span id="mobile-drawer-username" class="mobile-drawer-username"></span>
-        </div>
-        <button type="button" id="btn-account-mobile" class="mobile-drawer-item">Account</button>
-        <button type="button" id="btn-export-mobile" class="mobile-drawer-item">Esporta JSON</button>
-        <button type="button" id="btn-import-mobile" class="mobile-drawer-item">Importa JSON</button>
-        <input type="file" id="file-import-mobile" accept=".json,application/json" class="hidden" />
-        <button type="button" id="btn-logout-mobile" class="mobile-drawer-item danger">Esci</button>
+      <div class="friend-banner-right">
+        <button id="btn-friend-view-profile" type="button" class="friend-banner-btn">Profilo</button>
+        <button id="btn-friend-exit" type="button" class="friend-banner-btn is-exit">Torna al mio profilo</button>
       </div>
     </div>
 
-    <!-- Vista Mappa (Città, Stati, Wishlist) -->
+    <!-- Layout Mappa (Città / Stati / Wishlist) -->
     <main id="map-layout" class="map-layout hidden">
       <aside id="sidebar" class="sidebar">
-        <div class="sidebar-body">
-          <div class="stats-card" id="stats-card">
-            <div class="pies-row">
-              <div class="pie-block" id="visited-pie-box">
-                <div class="pie-wrap">
-                  <svg viewBox="0 0 44 44" class="pie-chart">
-                    <circle class="pie-track" cx="22" cy="22" r="18"></circle>
-                    <circle id="pie-slice" class="pie-slice" cx="22" cy="22" r="18" transform="rotate(-90 22 22)"></circle>
-                  </svg>
-                  <span id="stat-percent" class="pie-label">0.0%</span>
-                </div>
-                <span class="pie-caption">Visitati</span>
-              </div>
-
-              <div class="pie-block is-inactive" id="wishlist-pie-box">
-                <div class="pie-wrap">
-                  <svg viewBox="0 0 44 44" class="pie-chart">
-                    <circle class="pie-track" cx="22" cy="22" r="18"></circle>
-                    <circle id="wishlist-pie-slice" class="pie-slice is-wishlist" cx="22" cy="22" r="18" transform="rotate(-90 22 22)"></circle>
-                  </svg>
-                  <span id="wishlist-stat-percent" class="pie-label is-wishlist">0.0%</span>
-                </div>
-                <span class="pie-caption is-wishlist">Wishlist</span>
+        <div class="mobile-search-bar mobile-only">
+          <button id="btn-explore-drawer-toggle" type="button" class="icon-btn mobile-drawer-inline-btn" aria-label="Apri menu" aria-expanded="false">☰</button>
+          <div class="search-wrapper mobile-search-grow">
+            <input id="mobile-search-input" type="text" placeholder="Cerca luogo..." autocomplete="off" />
+            <ul id="mobile-search-results" class="search-results hidden"></ul>
+          </div>
+          <div class="mobile-inline-stats">
+            <div id="visited-pie-box" class="pie-stat-box" title="Percentuale stati visitati sul mondo">
+              <svg class="pie-chart" viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">
+                <circle class="pie-track" cx="22" cy="22" r="18"></circle>
+                <circle id="pie-slice" class="pie-fill" cx="22" cy="22" r="18" transform="rotate(-90 22 22)"></circle>
+              </svg>
+              <div class="pie-stat-text">
+                <span id="stat-percent" class="pie-percent-value">0.0%</span>
+                <span id="stat-countries" class="pie-sub-label">0 / 195 Stati</span>
+                <span id="stat-places" class="pie-places-label hidden">0 città</span>
               </div>
             </div>
 
-            <div class="stats-text">
-              <strong id="stat-countries">0 / 195 Stati</strong>
-              <span id="stat-places">0 luoghi visitati</span>
-              <span id="wishlist-stat-countries" class="wishlist-subline hidden">0 / 195 Stati</span>
+            <div id="wishlist-pie-box" class="pie-stat-box is-wishlist is-inactive" title="Percentuale stati in wishlist sul mondo">
+              <svg class="pie-chart" viewBox="0 0 44 44" width="38" height="38" aria-hidden="true">
+                <circle class="pie-track" cx="22" cy="22" r="18"></circle>
+                <circle id="wishlist-pie-slice" class="pie-fill pie-fill-wishlist" cx="22" cy="22" r="18" transform="rotate(-90 22 22)"></circle>
+              </svg>
+              <div class="pie-stat-text">
+                <span id="wishlist-stat-percent" class="pie-percent-value pie-percent-wishlist">0.0%</span>
+                <span id="wishlist-stat-countries" class="pie-sub-label hidden">0 / 195 Stati</span>
+              </div>
             </div>
           </div>
+        </div>
 
-          <div class="search-box desktop-only" id="desktop-search-box">
-            <input type="text" id="search-input" placeholder="Cerca luogo…" autocomplete="off" />
-            <ul id="search-results" class="search-results hidden"></ul>
+        <form id="place-form" class="place-form hidden">
+          <div class="selected-place-header">
+            <span class="selected-label">Selezionato:</span>
+            <strong id="selected-name"></strong>
           </div>
 
-          <form id="place-form" class="place-form hidden">
-            <p class="selected-place-label">Selezionato: <strong id="selected-name"></strong></p>
-            <input type="hidden" id="place-lat" />
-            <input type="hidden" id="place-lon" />
-            <input type="hidden" id="place-country-code" />
-            <input type="hidden" id="place-country-name" />
+          <input type="hidden" id="place-lat" />
+          <input type="hidden" id="place-lon" />
+          <input type="hidden" id="place-country-code" />
+          <input type="hidden" id="place-country-name" />
 
-            <div class="form-row">
-              <div class="form-group">
-                <label for="place-status">Stato</label>
-                <select id="place-status">
-                  <option value="visited">Visitato</option>
-                  <option value="wishlist">Wishlist</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="place-type">Tipo</label>
-                <select id="place-type">
-                  <option value="comune">Città / Comune</option>
-                  <option value="stato">Stato</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <div class="privacy-field-header">
-                <label for="place-date">Periodo</label>
-                <button type="button" id="place-date-lock-btn" class="lock-toggle-btn is-private"></button>
-              </div>
-              <input type="text" id="place-date" placeholder="Es. Estate 2025 o 18/11/2026" />
-            </div>
-
-            <div class="form-group">
-              <div class="privacy-field-header">
-                <label for="place-notes">Note</label>
-                <button type="button" id="place-note-lock-btn" class="lock-toggle-btn is-private"></button>
-              </div>
-              <textarea id="place-notes" rows="2" placeholder="Ricordi, posti da vedere..."></textarea>
-            </div>
-
-            <div class="form-actions">
-              <button type="submit" class="btn-primary">Salva</button>
-              <button type="button" id="btn-cancel" class="plain-action-btn">Annulla</button>
-            </div>
-          </form>
-
-          <div class="list-section">
-            <button type="button" id="list-toggle-btn" class="list-header-btn" aria-expanded="false">
-              <h2 id="list-title">Città e comuni (0)</h2>
-              <span id="list-dropdown-chevron" class="list-chevron mobile-only" aria-hidden="true">▾</span>
-            </button>
-            <div id="list-collapsible-body" class="list-collapsible-body">
-              <ul id="places-list" class="places-list"></ul>
-            </div>
+          <div class="form-row">
+            <label for="place-status">Stato</label>
+            <select id="place-status">
+              <option value="visited">Visitato</option>
+              <option value="wishlist">Wishlist</option>
+            </select>
           </div>
+
+          <div class="form-row">
+            <label for="place-type">Categoria</label>
+            <select id="place-type">
+              <option value="comune">Città / Comune</option>
+              <option value="stato">Stato</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <div class="privacy-field-header">
+              <label for="place-date">Periodo / Data</label>
+              <button id="place-date-lock-btn" type="button" class="lock-toggle-btn is-public" aria-label="Visibilità periodo"></button>
+            </div>
+            <input id="place-date" type="text" placeholder="Es. Estate 2025 o 14/08/2024" />
+          </div>
+
+          <div class="form-row">
+            <div class="privacy-field-header">
+              <label for="place-notes">Nota personale</label>
+              <button id="place-note-lock-btn" type="button" class="lock-toggle-btn is-public" aria-label="Visibilità nota"></button>
+            </div>
+            <textarea id="place-notes" rows="2" placeholder="Ricordi, posti da vedere..."></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Salva</button>
+            <button type="button" id="btn-cancel" class="btn-ghost">Annulla</button>
+          </div>
+        </form>
+
+        <div class="list-header">
+          <button id="list-toggle-btn" type="button" class="list-toggle-btn" aria-expanded="false">
+            <span id="list-title">Città e comuni</span>
+            <span id="list-dropdown-chevron" class="mobile-dropdown-chevron mobile-only" aria-hidden="true">▾</span>
+          </button>
+        </div>
+
+        <div id="list-collapsible-body" class="list-collapsible-body">
+          <ul id="places-list" class="places-list"></ul>
         </div>
       </aside>
 
@@ -303,336 +311,367 @@
 
       <section class="map-container">
         <div id="map"></div>
-        <div id="selection-callout" class="selection-callout hidden" aria-live="polite"></div>
+        <div id="selection-callout" class="selection-callout hidden" role="region" aria-label="Dettaglio luogo selezionato"></div>
       </section>
     </main>
 
-    <!-- Pagina Esplora Viaggiatori -->
-    <section id="explore-page" class="page-view hidden">
-      <div class="page-container">
-        <div class="page-header-bar">
-          <div class="page-header-top-row">
-            <h1 class="page-title">Esplora viaggiatori</h1>
-            <button type="button" id="btn-explore-drawer-toggle" class="plain-menu-btn mobile-only" aria-label="Apri menu" aria-expanded="false">☰</button>
+    <!-- Pagina Esplora Utenti & Amicizie -->
+    <section id="explore-page" class="social-page hidden" aria-label="Esplora viaggiatori">
+      <div class="social-page-inner">
+        <div class="social-page-header">
+          <div>
+            <h1 class="social-page-title">Esplora</h1>
+            <p class="social-page-subtitle">Cerca altri viaggiatori per username e gestisci le richieste di amicizia.</p>
           </div>
         </div>
 
-        <div id="friend-requests-section" class="friend-requests-section hidden">
-          <h2 class="section-heading">Richieste di amicizia</h2>
-          <div id="friend-requests-list" class="explore-results-list"></div>
+        <div class="explore-search-card">
+          <label class="auth-label" for="explore-user-input">Cerca per username</label>
+          <input id="explore-user-input" type="text" class="auth-input" placeholder="Digita uno username..." autocomplete="off" />
         </div>
 
-        <div class="explore-search-bare">
-          <input type="text" id="explore-user-input" placeholder="Cerca nome utente…" autocomplete="off" />
+        <div id="friend-requests-section" class="social-card hidden">
+          <h2 class="social-card-title">Richieste di amicizia ricevute</h2>
+          <div id="friend-requests-list" class="user-results-list"></div>
         </div>
 
-        <div id="explore-results-list" class="explore-results-list"></div>
+        <div class="social-card">
+          <h2 class="social-card-title">Risultati</h2>
+          <div id="explore-results-list" class="user-results-list"></div>
+        </div>
       </div>
     </section>
 
     <!-- Pagina Profilo -->
-    <section id="profile-page" class="page-view hidden">
-      <div class="page-container">
-        <div class="profile-hero-flat">
-          <button type="button" id="profile-hero-avatar-btn" class="profile-hero-avatar" aria-label="Foto profilo">S</button>
-          <div class="profile-hero-info">
-            <div class="profile-name-row">
-              <h1 id="profile-hero-username" class="profile-username-compact">@utente</h1>
-              <span id="profile-visibility-badge" class="visibility-badge">Privato</span>
-            </div>
-            <div class="profile-inline-stats">
-              <span class="profile-stat-inline"><strong id="profile-stat-states">0</strong> stati</span>
-              <span class="profile-stat-inline"><strong id="profile-stat-cities">0</strong> città</span>
-              <span class="profile-stat-inline"><strong id="profile-stat-wishlist">0</strong> wishlist</span>
-              <span class="profile-stat-inline"><strong id="profile-stat-friends">0</strong> amici</span>
+    <section id="profile-page" class="social-page" aria-label="Profilo utente">
+      <div class="social-page-inner">
+        <div class="profile-hero-card">
+          <div class="profile-hero-main">
+            <button id="profile-hero-avatar-btn" type="button" class="avatar-circle avatar-xl" title="Modifica foto profilo" aria-label="Modifica foto profilo">U</button>
+            <div class="profile-hero-info">
+              <div class="profile-username-row">
+                <h1 id="profile-hero-username" class="profile-username-heading">@utente</h1>
+                <span id="profile-visibility-badge" class="visibility-badge">Privato</span>
+              </div>
+
+              <div class="profile-stats-row">
+                <div class="profile-stat-pill">
+                  <strong id="profile-stat-states">0</strong>
+                  <span>Stati</span>
+                </div>
+                <div class="profile-stat-pill">
+                  <strong id="profile-stat-cities">0</strong>
+                  <span>Città</span>
+                </div>
+                <div class="profile-stat-pill">
+                  <strong id="profile-stat-wishlist">0</strong>
+                  <span>Wishlist</span>
+                </div>
+                <div class="profile-stat-pill">
+                  <strong id="profile-stat-friends">0</strong>
+                  <span>Amici</span>
+                </div>
+              </div>
             </div>
           </div>
+
           <div id="profile-friend-actions" class="profile-friend-actions hidden">
-            <button type="button" id="btn-friendship-action" class="btn-primary">Aggiungi agli amici</button>
+            <button id="btn-friendship-action" type="button" class="btn-primary">Aggiungi agli amici</button>
           </div>
         </div>
 
-        <div class="profile-bio-block">
-          <div class="profile-section-head">
-            <h2>Biografia</h2>
-            <button type="button" id="btn-edit-bio" class="link-btn">Modifica</button>
+        <div class="social-card">
+          <div class="social-card-header-row">
+            <h2 class="social-card-title">Biografia</h2>
+            <button id="btn-edit-bio" type="button" class="plain-action-btn">Modifica</button>
           </div>
           <p id="profile-bio-display" class="profile-bio-text">Nessuna biografia inserita.</p>
-          <form id="profile-bio-form" class="hidden">
-            <textarea id="profile-bio-input" rows="3" maxlength="240" placeholder="Scrivi due righe su di te e sui tuoi viaggi..."></textarea>
-            <div class="form-actions">
-              <button type="submit" class="btn-primary">Salva</button>
-              <button type="button" id="btn-cancel-bio" class="plain-action-btn">Annulla</button>
+          <form id="profile-bio-form" class="inline-edit-form hidden">
+            <textarea id="profile-bio-input" class="callout-textarea" rows="3" maxlength="220" placeholder="Scrivi la tua biografia..."></textarea>
+            <div class="inline-edit-actions">
+              <button type="submit" class="btn-primary">Salva bio</button>
+              <button id="btn-cancel-bio" type="button" class="btn-ghost">Annulla</button>
             </div>
           </form>
         </div>
 
-        <div class="profile-top3-block">
-          <div class="profile-section-head">
-            <h2>Top 3</h2>
-            <button type="button" id="btn-edit-top3" class="link-btn">Modifica</button>
+        <div class="social-card">
+          <div class="social-card-header-row">
+            <h2 class="social-card-title">Top 3 luoghi</h2>
+            <button id="btn-edit-top3" type="button" class="plain-action-btn">Modifica</button>
           </div>
           <div id="profile-top3-list" class="top3-list"></div>
-          <form id="profile-top3-form" class="hidden">
-            <div class="form-group">
-              <label for="top3-slot-1">1</label>
-              <select id="top3-slot-1"></select>
+          <form id="profile-top3-form" class="inline-edit-form hidden">
+            <div class="top3-slots-grid">
+              <div class="form-row">
+                <label for="top3-slot-1">#1</label>
+                <select id="top3-slot-1" class="auth-input"></select>
+              </div>
+              <div class="form-row">
+                <label for="top3-slot-2">#2</label>
+                <select id="top3-slot-2" class="auth-input"></select>
+              </div>
+              <div class="form-row">
+                <label for="top3-slot-3">#3</label>
+                <select id="top3-slot-3" class="auth-input"></select>
+              </div>
             </div>
-            <div class="form-group">
-              <label for="top3-slot-2">2</label>
-              <select id="top3-slot-2"></select>
-            </div>
-            <div class="form-group">
-              <label for="top3-slot-3">3</label>
-              <select id="top3-slot-3"></select>
-            </div>
-            <div class="form-actions">
+            <div class="inline-edit-actions">
               <button type="submit" class="btn-primary">Salva Top 3</button>
-              <button type="button" id="btn-cancel-top3" class="plain-action-btn">Annulla</button>
+              <button id="btn-cancel-top3" type="button" class="btn-ghost">Annulla</button>
             </div>
           </form>
         </div>
 
-        <div id="profile-maps-locked-notice" class="profile-locked-note hidden">
-          Questo profilo è privato: le mappe sono visibili solo agli amici.
+        <div id="profile-maps-locked-notice" class="social-card locked-notice-card hidden">
+          <h2 class="social-card-title">Mappe private</h2>
+          <p class="profile-bio-text">Questo profilo è privato. Diventate amici per visualizzare le sue mappe di città, stati e wishlist.</p>
         </div>
 
-        <div id="profile-other-maps-bar" class="other-user-maps-bar hidden">
-          <button type="button" id="btn-other-map-cities" class="other-map-btn">Città</button>
-          <button type="button" id="btn-other-map-countries" class="other-map-btn">Stati</button>
-          <button type="button" id="btn-other-map-wishlist" class="other-map-btn">Wishlist</button>
+        <div id="profile-other-maps-bar" class="social-card hidden">
+          <h2 class="social-card-title">Mappe dell'utente</h2>
+          <div class="other-maps-buttons">
+            <button id="btn-other-map-cities" type="button" class="btn-ghost">Mappa Città</button>
+            <button id="btn-other-map-countries" type="button" class="btn-ghost">Mappa Stati</button>
+            <button id="btn-other-map-wishlist" type="button" class="btn-ghost">Wishlist</button>
+          </div>
         </div>
 
-        <div class="profile-feed-section">
-          <h2 class="section-heading">Recensioni, note e foto</h2>
-          <div id="profile-feed-list" class="feed-list"></div>
+        <div class="social-card">
+          <div class="social-card-header-row">
+            <h2 class="social-card-title">Feed</h2>
+          </div>
+          <div id="profile-feed-list" class="profile-feed-list"></div>
         </div>
       </div>
     </section>
+  </div>
 
-    <!-- Pagina Account a Schermo Intero -->
-    <section id="account-page" class="fullscreen-page hidden" aria-labelledby="account-page-title">
-      <div class="fullscreen-page-header">
-        <button type="button" id="btn-close-account-page" class="plain-action-btn detail-back-btn">← Indietro</button>
-        <h1 id="account-page-title" class="fullscreen-page-title">Account</h1>
-      </div>
-
-      <div class="fullscreen-page-body">
-        <div class="account-section">
-          <span class="account-label">Foto profilo</span>
-          <div class="avatar-editor-row">
-            <div id="account-avatar-preview" class="avatar-preview">S</div>
-            <div class="avatar-editor-actions">
-              <label class="btn-ghost avatar-upload-btn">
-                Carica foto
-                <input type="file" id="avatar-file-input" accept="image/*" hidden />
-              </label>
-              <button type="button" id="btn-remove-avatar" class="link-btn danger-link hidden">Rimuovi foto</button>
-            </div>
-          </div>
-        </div>
-
-        <form id="account-username-form" class="account-section account-form">
-          <label for="account-username-input">Nome utente</label>
-          <div class="username-inline-row">
-            <input type="text" id="account-username-input" required placeholder="es. silvia.travels" autocomplete="username" />
-            <button type="submit" class="btn-ghost">Salva</button>
-          </div>
-        </form>
-
-        <div class="account-section">
-          <span class="account-label">Visibilità profilo</span>
-          <div class="privacy-switch-row">
-            <span id="account-privacy-status" class="privacy-status-text">Privato</span>
-            <label class="switch">
-              <input type="checkbox" id="account-public-toggle" />
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="account-section">
-          <span class="account-label">Visibilità contenuti</span>
-          <div class="content-lock-rows">
-            <div class="content-lock-row">
-              <span class="content-lock-label">Note</span>
-              <button type="button" id="btn-lock-notes" class="lock-toggle-btn is-private"></button>
-            </div>
-            <div class="content-lock-row">
-              <span class="content-lock-label">Periodo</span>
-              <button type="button" id="btn-lock-period" class="lock-toggle-btn is-private"></button>
-            </div>
-            <div class="content-lock-row">
-              <span class="content-lock-label">Foto</span>
-              <button type="button" id="btn-lock-photos" class="lock-toggle-btn is-private"></button>
-            </div>
-          </div>
-        </div>
-
-        <div class="account-section">
-          <span class="account-label">Email account</span>
-          <p id="account-email-value" class="account-value"></p>
-        </div>
-
-        <form id="change-password-form" class="account-section account-form">
-          <span class="account-label">Cambia password</span>
-
-          <div class="form-group">
-            <label for="current-password-input">Password attuale</label>
-            <input type="password" id="current-password-input" required autocomplete="current-password" />
-          </div>
-
-          <div class="form-group">
-            <label for="new-password-input">Nuova password</label>
-            <input type="password" id="new-password-input" required minlength="6" autocomplete="new-password" />
-          </div>
-
-          <div class="form-group">
-            <label for="confirm-password-input">Conferma nuova password</label>
-            <input type="password" id="confirm-password-input" required minlength="6" autocomplete="new-password" />
-          </div>
-
-          <div class="account-actions">
-            <button type="submit" id="btn-save-password" class="btn-primary">Aggiorna password</button>
-            <button type="button" id="btn-send-reset-email" class="btn-ghost">Invia email di reset</button>
-          </div>
-        </form>
-
-        <p id="account-feedback" class="account-feedback hidden"></p>
-      </div>
-    </section>
-
-    <!-- Modal Pubblica Recensione / Nota e Foto -->
-    <div id="composer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="composer-modal-title">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h2 id="composer-modal-title">Nuova nota o recensione</h2>
-          <button type="button" id="btn-close-composer" class="plain-menu-btn" aria-label="Chiudi">✕</button>
-        </div>
-
-        <form id="composer-form" class="account-form">
-          <div class="form-group">
-            <label for="composer-place-select">Luogo collegato (facoltativo)</label>
-            <select id="composer-place-select"></select>
-          </div>
-
-          <div class="form-group">
-            <div class="privacy-field-header">
-              <label for="composer-period-input">Periodo (facoltativo)</label>
-              <button type="button" id="composer-period-lock-btn" class="lock-toggle-btn is-private"></button>
-            </div>
-            <input type="text" id="composer-period-input" placeholder="Es. Novembre 2026" />
-          </div>
-
-          <div class="form-group">
-            <div class="privacy-field-header">
-              <label for="composer-note-input">Recensione / Nota</label>
-              <button type="button" id="composer-note-lock-btn" class="lock-toggle-btn is-private"></button>
-            </div>
-            <textarea id="composer-note-input" rows="4" placeholder="Scrivi la tua recensione o nota..."></textarea>
-          </div>
-
-          <div class="form-group">
-            <div class="privacy-field-header">
-              <span>Foto</span>
-              <button type="button" id="composer-photos-lock-btn" class="lock-toggle-btn is-private"></button>
-            </div>
-            <div id="composer-photos-grid" class="place-photos-grid"></div>
-            <label class="btn-ghost place-photo-upload-btn">
-              + Aggiungi foto
-              <input type="file" id="composer-photo-input" accept="image/*" multiple hidden />
-            </label>
-          </div>
-
-          <div class="account-actions">
-            <button type="submit" class="btn-primary">Pubblica</button>
-            <button type="button" id="btn-cancel-composer" class="plain-action-btn">Annulla</button>
-          </div>
-        </form>
-      </div>
+  <!-- Pagina Account a Schermo Intero -->
+  <section id="account-page" class="account-page hidden" aria-label="Impostazioni account">
+    <div class="account-page-topbar">
+      <button id="btn-close-account-page" type="button" class="btn-ghost">← Indietro</button>
+      <h1 class="account-page-title">Account</h1>
+      <span class="account-topbar-spacer"></span>
     </div>
 
-    <!-- Pagina Dettaglio Luogo a Schermo Intero -->
-    <div id="place-detail-page" class="detail-page hidden" role="dialog" aria-modal="true" aria-labelledby="detail-page-title">
-      <div class="detail-page-header">
-        <button type="button" id="btn-detail-back" class="plain-action-btn detail-back-btn">← Indietro</button>
-        <div class="detail-page-title-wrap">
-          <h2 id="detail-page-title" class="detail-page-title">Luogo</h2>
-          <div id="detail-page-subtitle" class="detail-page-subtitle"></div>
+    <div class="account-page-body">
+      <div class="account-card">
+        <h2 class="account-card-title">Foto profilo</h2>
+        <div class="account-avatar-row">
+          <div id="account-avatar-preview" class="avatar-circle avatar-xl">U</div>
+          <div class="account-avatar-controls">
+            <label class="btn-primary file-btn" for="avatar-file-input">Carica foto</label>
+            <input id="avatar-file-input" type="file" accept="image/*" class="hidden" />
+            <button id="btn-remove-avatar" type="button" class="btn-ghost">Rimuovi foto</button>
+          </div>
         </div>
       </div>
 
-      <form id="detail-page-form" class="detail-page-body">
-        <div class="form-group">
-          <div class="privacy-field-header">
-            <label for="detail-date-input">Periodo</label>
-            <button type="button" id="detail-date-lock-btn" class="lock-toggle-btn is-private"></button>
-          </div>
-          <input type="text" id="detail-date-input" class="callout-input" placeholder="Es. Estate 2025 o 18/11/2026" />
-        </div>
+      <div class="account-card">
+        <h2 class="account-card-title">Nome utente</h2>
+        <form id="account-username-form" class="account-inline-form">
+          <input id="account-username-input" type="text" class="auth-input" maxlength="30" required />
+          <button type="submit" class="btn-primary">Salva nome</button>
+        </form>
+      </div>
 
-        <div class="form-group">
-          <div class="privacy-field-header">
-            <label for="detail-note-input">Nota</label>
-            <button type="button" id="detail-note-lock-btn" class="lock-toggle-btn is-private"></button>
+      <div class="account-card">
+        <h2 class="account-card-title">Privacy del profilo</h2>
+        <div class="account-privacy-row">
+          <div>
+            <div class="account-row-label">Profilo pubblico</div>
+            <div class="account-row-desc">Se attivo, chiunque può vedere il tuo profilo e le tue mappe. Se privato, solo gli amici approvati vedono le mappe.</div>
           </div>
-          <textarea id="detail-note-input" class="callout-textarea" rows="4" placeholder="Scrivi una nota su questo posto..."></textarea>
-        </div>
-
-        <div class="form-group">
-          <div class="privacy-field-header">
-            <span>Foto</span>
-            <button type="button" id="detail-photos-lock-btn" class="lock-toggle-btn is-private"></button>
-          </div>
-          <div id="detail-photos-grid" class="place-photos-grid"></div>
-          <label id="detail-photo-upload-label" class="btn-ghost place-photo-upload-btn">
-            + Aggiungi foto
-            <input type="file" id="detail-photo-input" accept="image/*" multiple hidden />
+          <label class="switch-control">
+            <input id="account-public-toggle" type="checkbox" />
+            <span class="switch-slider"></span>
           </label>
         </div>
+        <div id="account-privacy-status" class="account-privacy-status">Privato</div>
 
-        <div id="detail-owner-actions" class="detail-page-footer">
-          <button type="submit" id="btn-detail-save" class="callout-save">Salva</button>
-          <button type="button" id="btn-detail-cancel" class="plain-action-btn">Annulla</button>
+        <div class="account-default-locks">
+          <div class="account-row-label">Visibilità predefinita nuovi contenuti</div>
+          <div class="account-locks-grid">
+            <div class="account-lock-item">
+              <span>Note</span>
+              <button id="btn-lock-notes" type="button" class="lock-toggle-btn is-public"></button>
+            </div>
+            <div class="account-lock-item">
+              <span>Periodi</span>
+              <button id="btn-lock-period" type="button" class="lock-toggle-btn is-public"></button>
+            </div>
+            <div class="account-lock-item">
+              <span>Foto</span>
+              <button id="btn-lock-photos" type="button" class="lock-toggle-btn is-public"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="account-card">
+        <h2 class="account-card-title">Email e Password</h2>
+        <div class="account-email-box">
+          <span class="account-row-label">Email attuale</span>
+          <strong id="account-email-value" class="account-email-value"></strong>
         </div>
 
-        <div id="detail-friend-actions" class="detail-page-footer hidden">
-          <button type="button" id="btn-detail-copy-visited" class="callout-save is-pink">+ Nei miei Visitati</button>
-          <button type="button" id="btn-detail-copy-wishlist" class="callout-save">+ Nella mia Wishlist</button>
+        <form id="change-password-form" class="account-password-form">
+          <div class="form-row">
+            <label for="current-password-input">Password attuale</label>
+            <input id="current-password-input" type="password" class="auth-input" autocomplete="current-password" required />
+          </div>
+          <div class="form-row">
+            <label for="new-password-input">Nuova password</label>
+            <input id="new-password-input" type="password" class="auth-input" autocomplete="new-password" required />
+          </div>
+          <div class="form-row">
+            <label for="confirm-password-input">Conferma nuova password</label>
+            <input id="confirm-password-input" type="password" class="auth-input" autocomplete="new-password" required />
+          </div>
+          <div class="account-password-actions">
+            <button type="submit" class="btn-primary">Aggiorna password</button>
+            <button id="btn-send-reset-email" type="button" class="btn-ghost">Invia email di reset</button>
+          </div>
+        </form>
+      </div>
+
+      <p id="account-feedback" class="account-feedback hidden" role="status"></p>
+    </div>
+  </section>
+
+  <!-- Modal Compositore (+) Recensioni / Note / Foto -->
+  <div id="composer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="composer-title">
+    <div class="modal-card composer-card">
+      <div class="modal-header">
+        <h2 id="composer-title" class="modal-title">Nuova nota o foto</h2>
+        <button id="btn-close-composer" type="button" class="modal-close" aria-label="Chiudi">✕</button>
+      </div>
+
+      <form id="composer-form" class="composer-form">
+        <div class="form-row">
+          <label for="composer-place-select">Luogo collegato (opzionale)</label>
+          <select id="composer-place-select" class="auth-input"></select>
+        </div>
+
+        <div class="form-row">
+          <div class="privacy-field-header">
+            <label for="composer-period-input">Periodo</label>
+            <button id="composer-period-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <input id="composer-period-input" type="text" class="auth-input" placeholder="Es. Novembre 2026" />
+        </div>
+
+        <div class="form-row">
+          <div class="privacy-field-header">
+            <label for="composer-note-input">Nota / Recensione</label>
+            <button id="composer-note-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <textarea id="composer-note-input" class="callout-textarea" rows="3" placeholder="Scrivi un ricordo o una recensione..."></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="privacy-field-header">
+            <label>Foto</label>
+            <button id="composer-photos-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <div class="detail-photos-toolbar">
+            <label class="btn-ghost file-btn" for="composer-photo-input">Aggiungi foto</label>
+            <input id="composer-photo-input" type="file" accept="image/*" multiple class="hidden" />
+          </div>
+          <div id="composer-photos-grid" class="place-photos-grid"></div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn-primary">Pubblica</button>
+          <button id="btn-cancel-composer" type="button" class="btn-ghost">Annulla</button>
         </div>
       </form>
     </div>
+  </div>
 
-    <!-- Modal Ritaglio Foto Profilo -->
-    <div id="crop-modal" class="modal-backdrop crop-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="crop-modal-title">
-      <div class="modal-card crop-modal-card">
-        <div class="modal-header">
-          <h2 id="crop-modal-title">Ritaglia foto profilo</h2>
-          <button type="button" id="btn-close-crop" class="plain-menu-btn" aria-label="Chiudi ritaglio">✕</button>
-        </div>
-        <p class="crop-hint">Trascina l'immagine per centrarla e regola lo zoom.</p>
-        <div class="crop-stage">
-          <canvas id="crop-canvas" width="260" height="260"></canvas>
-        </div>
-        <div class="crop-zoom-row">
-          <label for="crop-zoom-slider">Zoom</label>
-          <input type="range" id="crop-zoom-slider" min="1" max="3" step="0.02" value="1" />
-        </div>
-        <div class="account-actions">
-          <button type="button" id="btn-confirm-crop" class="btn-primary">Applica</button>
-          <button type="button" id="btn-cancel-crop" class="plain-action-btn">Annulla</button>
-        </div>
+  <!-- Pagina Dettaglio Luogo a Schermo Intero -->
+  <section id="place-detail-page" class="detail-page hidden" aria-label="Dettaglio luogo">
+    <div class="detail-page-topbar">
+      <button id="btn-detail-back" type="button" class="btn-ghost">← Indietro</button>
+      <div class="detail-page-headings">
+        <h1 id="detail-page-title" class="detail-page-title">Luogo</h1>
+        <span id="detail-page-subtitle" class="detail-page-subtitle"></span>
       </div>
+      <span class="account-topbar-spacer"></span>
     </div>
 
-    <!-- Lightbox Foto Ingrandita -->
-    <div id="photo-lightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="Visualizzazione foto">
-      <button type="button" id="btn-close-lightbox" class="lightbox-close" aria-label="Chiudi foto">✕</button>
-      <img id="lightbox-img" class="lightbox-img" src="" alt="Foto ingrandita" />
+    <div class="detail-page-body">
+      <form id="detail-page-form" class="detail-page-form">
+        <div class="detail-card">
+          <div class="privacy-field-header">
+            <label for="detail-date-input">Periodo / Data</label>
+            <button id="detail-date-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <input id="detail-date-input" type="text" class="auth-input" placeholder="Es. Estate 2025 o 14/08/2024" />
+        </div>
+
+        <div class="detail-card">
+          <div class="privacy-field-header">
+            <label for="detail-note-input">Nota personale</label>
+            <button id="detail-note-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <textarea id="detail-note-input" class="callout-textarea" rows="5" placeholder="Scrivi qui i tuoi appunti, ricordi o consigli sul luogo..."></textarea>
+        </div>
+
+        <div class="detail-card">
+          <div class="privacy-field-header">
+            <span class="callout-label">Foto del luogo</span>
+            <button id="detail-photos-lock-btn" type="button" class="lock-toggle-btn is-public"></button>
+          </div>
+          <div class="detail-photos-toolbar">
+            <label id="detail-photo-upload-label" class="btn-ghost file-btn" for="detail-photo-input">+ Aggiungi foto</label>
+            <input id="detail-photo-input" type="file" accept="image/*" multiple class="hidden" />
+          </div>
+          <div id="detail-photos-grid" class="place-photos-grid"></div>
+        </div>
+
+        <div id="detail-owner-actions" class="detail-page-actions">
+          <button type="submit" class="btn-primary">Salva modifiche</button>
+          <button id="btn-detail-cancel" type="button" class="btn-ghost">Annulla</button>
+        </div>
+
+        <div id="detail-friend-actions" class="detail-page-actions hidden">
+          <button id="btn-detail-copy-visited" type="button" class="btn-primary">+ Aggiungi ai miei visitati</button>
+          <button id="btn-detail-copy-wishlist" type="button" class="btn-ghost">+ Aggiungi alla mia wishlist</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Modal Ritaglio Foto Profilo -->
+  <div id="crop-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="crop-title">
+    <div class="modal-card crop-card">
+      <div class="modal-header">
+        <h2 id="crop-title" class="modal-title">Ritaglia foto profilo</h2>
+        <button id="btn-close-crop" type="button" class="modal-close" aria-label="Chiudi">✕</button>
+      </div>
+      <div class="crop-stage-wrap">
+        <canvas id="crop-canvas" width="260" height="260" class="crop-canvas"></canvas>
+      </div>
+      <div class="crop-zoom-row">
+        <label for="crop-zoom-slider">Zoom</label>
+        <input id="crop-zoom-slider" type="range" min="1" max="3" step="0.05" value="1" />
+      </div>
+      <div class="form-actions">
+        <button id="btn-confirm-crop" type="button" class="btn-primary">Applica</button>
+        <button id="btn-cancel-crop" type="button" class="btn-ghost">Annulla</button>
+      </div>
     </div>
   </div>
 
+  <!-- Lightbox Foto -->
+  <div id="photo-lightbox" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="Anteprima foto">
+    <button id="btn-close-lightbox" type="button" class="lightbox-close" aria-label="Chiudi anteprima">✕</button>
+    <img id="lightbox-img" class="lightbox-img" src="" alt="Foto ingrandita" />
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

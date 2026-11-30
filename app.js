@@ -240,11 +240,15 @@ const photoLightbox = document.getElementById("photo-lightbox");
 const lightboxImg = document.getElementById("lightbox-img");
 const btnCloseLightbox = document.getElementById("btn-close-lightbox");
 
-// Mappa Leaflet (OpenStreetMap senza API key)
+// Mappa Leaflet (Esri World Gray Canvas originale)
 const map = L.map("map", { worldCopyJump: true }).setView([41.9, 12.5], 4);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  attribution: "&copy; OpenStreetMap contributors",
-  maxZoom: 19
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+  attribution: "Tiles &copy; Esri",
+  maxZoom: 16
+}).addTo(map);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+  maxZoom: 16,
+  pane: "overlayPane"
 }).addTo(map);
 
 let markersLayer = L.layerGroup().addTo(map);
@@ -273,6 +277,7 @@ let myProfile = {
   bio: "",
   avatarData: "",
   top3: [],
+  rawTop3: [],
   contentLocks: {
     notesPrivate: false,
     periodPrivate: false,
@@ -433,6 +438,36 @@ async function savePlacesArrayToFirestore(nextPlaces) {
     places: cleanPlaces,
     updatedAt: new Date().toISOString()
   }, { merge: true });
+}
+
+function deriveStatesFromPlaces(list, targetStatus) {
+  const mapByCode = new Map();
+  list
+    .filter((p) => (targetStatus === "wishlist" ? p.status === "wishlist" : p.status !== "wishlist"))
+    .forEach((p) => {
+      const code = (p.countryCode || "").toUpperCase();
+      const label = p.type === "stato" ? p.name : (p.countryName || p.name);
+      const key = code || label.toUpperCase();
+      if (!key) return;
+      const existing = mapByCode.get(key);
+      if (!existing || p.type === "stato") {
+        mapByCode.set(key, {
+          id: p.id,
+          name: label,
+          countryCode: code,
+          countryName: label,
+          lat: p.lat,
+          lon: p.lon,
+          date: p.date || "",
+          notes: p.notes || "",
+          photos: Array.isArray(p.photos) ? p.photos : [],
+          privacy: p.privacy || { datePrivate: false, notePrivate: false, photosPrivate: false },
+          status: p.status,
+          type: "stato"
+        });
+      }
+    });
+  return Array.from(mapByCode.values()).sort((a, b) => a.name.localeCompare(b.name, "it"));
 }
 
 function isMobileViewport() {
@@ -1511,8 +1546,8 @@ function renderProfilePage() {
   profileVisibilityBadge.textContent = prof.isPublic ? "Pubblico" : "Privato";
   profileVisibilityBadge.classList.toggle("is-public", Boolean(prof.isPublic));
 
-  const visitedStates = list.filter((p) => p.type === "stato" && p.status !== "wishlist").length;
-  const visitedCities = list.filter((p) => p.type !== "stato" && p.status !== "wishlist").length;
+  const visitedStates = deriveStatesFromPlaces(list, "visited").length;
+  const visitedCities = list.filter((p) => p.status !== "wishlist").length;
   const wishlistCount = list.filter((p) => p.status === "wishlist").length;
   const friendsCount = other ? viewingFriendsCount : myFriendsIds.size;
 
@@ -1623,7 +1658,7 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
     const empty = document.createElement("p");
     empty.className = "profile-bio-text";
     empty.style.color = "#71717a";
-    empty.textContent = "Nessuna recensione, nota o foto pubblicata.";
+    empty.textContent = "Nessun contenuto pubblicato.";
     profileFeedList.appendChild(empty);
     return;
   }
@@ -1955,23 +1990,19 @@ placeForm?.addEventListener("submit", async (e) => {
 // --- Statistiche & Percentuali ---
 function renderStats() {
   const list = getEffectivePlaces();
-  const visitedStatesSet = new Set(
-    list.filter((p) => p.type === "stato" && p.status !== "wishlist").map((p) => (p.countryCode || p.name).toUpperCase())
-  );
-  const wishlistStatesSet = new Set(
-    list.filter((p) => p.type === "stato" && p.status === "wishlist").map((p) => (p.countryCode || p.name).toUpperCase())
-  );
-  const visitedCitiesCount = list.filter((p) => p.type !== "stato" && p.status !== "wishlist").length;
-  const wishlistCitiesCount = list.filter((p) => p.type !== "stato" && p.status === "wishlist").length;
+  const visitedStates = deriveStatesFromPlaces(list, "visited");
+  const wishlistStates = deriveStatesFromPlaces(list, "wishlist");
+  const visitedItemsCount = list.filter((p) => p.status !== "wishlist").length;
+  const wishlistItemsCount = list.filter((p) => p.status === "wishlist").length;
 
-  const visitedPct = ((visitedStatesSet.size / TOTAL_COUNTRIES) * 100).toFixed(1);
-  const wishlistPct = ((wishlistStatesSet.size / TOTAL_COUNTRIES) * 100).toFixed(1);
+  const visitedPct = ((visitedStates.length / TOTAL_COUNTRIES) * 100).toFixed(1);
+  const wishlistPct = ((wishlistStates.length / TOTAL_COUNTRIES) * 100).toFixed(1);
 
   statPercentEl.textContent = `${visitedPct}%`;
   wishlistStatPercentEl.textContent = `${wishlistPct}%`;
 
-  const visitedDash = (visitedStatesSet.size / TOTAL_COUNTRIES) * PIE_CIRCUMFERENCE;
-  const wishlistDash = (wishlistStatesSet.size / TOTAL_COUNTRIES) * PIE_CIRCUMFERENCE;
+  const visitedDash = (visitedStates.length / TOTAL_COUNTRIES) * PIE_CIRCUMFERENCE;
+  const wishlistDash = (wishlistStates.length / TOTAL_COUNTRIES) * PIE_CIRCUMFERENCE;
 
   pieSliceEl.setAttribute("stroke-dasharray", `${visitedDash} ${PIE_CIRCUMFERENCE}`);
   wishlistPieSliceEl.setAttribute("stroke-dasharray", `${wishlistDash} ${PIE_CIRCUMFERENCE}`);
@@ -1993,16 +2024,16 @@ function renderStats() {
   wishlistPieBoxEl.classList.toggle("is-inactive", !isWishlistTab);
 
   if (isWishlistTab) {
-    statCountriesEl.textContent = `${wishlistStatesSet.size} / ${TOTAL_COUNTRIES} Stati`;
-    statPlacesEl.textContent = `${wishlistCitiesCount} città in wishlist`;
+    statCountriesEl.textContent = `${wishlistStates.length} / ${TOTAL_COUNTRIES} Stati`;
+    statPlacesEl.textContent = `${wishlistItemsCount} luoghi in wishlist`;
     wishlistStatCountriesEl.classList.add("hidden");
   } else if (isCountriesTab) {
-    statCountriesEl.textContent = `${visitedStatesSet.size} / ${TOTAL_COUNTRIES} Stati`;
-    statPlacesEl.textContent = `${visitedStatesSet.size} stati visitati`;
+    statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
+    statPlacesEl.textContent = `${visitedStates.length} stati visitati`;
     wishlistStatCountriesEl.classList.add("hidden");
   } else {
-    statCountriesEl.textContent = `${visitedStatesSet.size} / ${TOTAL_COUNTRIES} Stati`;
-    statPlacesEl.textContent = `${visitedCitiesCount} città visitate`;
+    statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
+    statPlacesEl.textContent = `${visitedItemsCount} città visitate`;
     wishlistStatCountriesEl.classList.add("hidden");
   }
 }
@@ -2029,7 +2060,7 @@ function renderSidebarList() {
   }
 
   if (currentView === "countries") {
-    const items = list.filter((p) => p.type === "stato" && p.status !== "wishlist");
+    const items = deriveStatesFromPlaces(list, "visited");
     listTitleEl.textContent = `Stati visitati (${items.length})`;
     listTitleEl.style.color = "#ea580c";
 
@@ -2064,27 +2095,13 @@ function renderSidebarList() {
 
       info.addEventListener("click", () => focusPlace(p));
       li.appendChild(info);
-
-      if (!other) {
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "delete-btn";
-        del.textContent = "✕";
-        del.title = "Elimina";
-        del.addEventListener("click", (e) => {
-          e.stopPropagation();
-          deletePlaceById(p.id);
-        });
-        li.appendChild(del);
-      }
-
       placesListEl.appendChild(li);
     });
     return;
   }
 
   const isWishlist = currentView === "wishlist";
-  const items = list.filter((p) => isWishlist ? p.status === "wishlist" : (p.type !== "stato" && p.status !== "wishlist"));
+  const items = list.filter((p) => (isWishlist ? p.status === "wishlist" : p.status !== "wishlist"));
   listTitleEl.textContent = isWishlist ? `Wishlist (${items.length})` : `Città e comuni (${items.length})`;
   listTitleEl.style.color = isWishlist ? "#047857" : "#be185d";
 
@@ -2185,8 +2202,7 @@ function renderMapMarkers() {
   const isWishlistView = currentView === "wishlist";
   const visibleItems = list.filter((p) => {
     if (typeof p.lat !== "number" || typeof p.lon !== "number") return false;
-    if (isWishlistView) return p.status === "wishlist";
-    return p.type !== "stato" && p.status !== "wishlist";
+    return isWishlistView ? p.status === "wishlist" : p.status !== "wishlist";
   });
 
   visibleItems.forEach((p) => {
@@ -2278,40 +2294,57 @@ async function renderCountriesLayer() {
     map.removeLayer(countriesGeoLayer);
     countriesGeoLayer = null;
   }
-  if (currentView !== "countries") return;
+  markersLayer.clearLayers();
+  if (currentView !== "countries") {
+    renderMapMarkers();
+    return;
+  }
 
   const geo = await ensureCountriesGeoJson();
-  if (!geo) return;
-
   const list = getEffectivePlaces();
-  const visitedStates = list.filter((p) => p.type === "stato" && p.status !== "wishlist");
+  const visitedStates = deriveStatesFromPlaces(list, "visited");
 
-  countriesGeoLayer = L.geoJSON(geo, {
-    style: (feature) => {
-      const match = matchGeoFeatureToState(feature, visitedStates);
-      if (!match) {
+  if (geo) {
+    countriesGeoLayer = L.geoJSON(geo, {
+      style: (feature) => {
+        const match = matchGeoFeatureToState(feature, visitedStates);
+        if (!match) {
+          return {
+            color: "#cbd5e1",
+            weight: 1,
+            fillColor: "#f8fafc",
+            fillOpacity: 0.2
+          };
+        }
+        const isSelected = match.id === activeCalloutPlaceId;
         return {
-          color: "#cbd5e1",
-          weight: 1,
-          fillColor: "#f8fafc",
-          fillOpacity: 0.25
+          color: isSelected ? "#9a3412" : "#ea580c",
+          weight: isSelected ? 2.5 : 1.5,
+          fillColor: "#fb923c",
+          fillOpacity: isSelected ? 0.55 : 0.35
         };
+      },
+      onEachFeature: (feature, layer) => {
+        const match = matchGeoFeatureToState(feature, visitedStates);
+        if (match) {
+          layer.on("click", () => openPlaceCallout(match));
+        }
       }
-      const isSelected = match.id === activeCalloutPlaceId;
-      return {
-        color: isSelected ? "#9a3412" : "#ea580c",
-        weight: isSelected ? 2.5 : 1.5,
-        fillColor: "#fb923c",
-        fillOpacity: isSelected ? 0.55 : 0.35
-      };
-    },
-    onEachFeature: (feature, layer) => {
-      const match = matchGeoFeatureToState(feature, visitedStates);
-      if (match) {
-        layer.on("click", () => openPlaceCallout(match));
-      }
-    }
-  }).addTo(map);
+    }).addTo(map);
+  }
+
+  visitedStates
+    .filter((s) => ["VA", "MC", "SM", "LI", "AD", "MT", "SG"].includes(s.countryCode) && typeof s.lat === "number" && typeof s.lon === "number")
+    .forEach((s) => {
+      const icon = L.divIcon({
+        className: "custom-pin",
+        html: `<div style="width:13px;height:13px;border-radius:50%;background:#ea580c;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+        iconSize: [13, 13],
+        iconAnchor: [6.5, 6.5]
+      });
+      const marker = L.marker([s.lat, s.lon], { icon }).addTo(markersLayer);
+      marker.on("click", () => openPlaceCallout(s));
+    });
 }
 
 // --- Callout & Pagina Dettaglio Luogo ---
