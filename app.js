@@ -88,6 +88,8 @@ const btnExportDesktop = document.getElementById("btn-export-desktop");
 const btnImportDesktop = document.getElementById("btn-import-desktop");
 const btnLogoutDesktop = document.getElementById("btn-logout-desktop");
 
+const btnOpenPostModal = document.getElementById("btn-open-post-modal");
+
 const friendBanner = document.getElementById("friend-banner");
 const friendBannerAvatar = document.getElementById("friend-banner-avatar");
 const friendBannerLabel = document.getElementById("friend-banner-label");
@@ -116,7 +118,9 @@ const placeCountryNameInput = document.getElementById("place-country-name");
 const placeStatusInput = document.getElementById("place-status");
 const placeTypeInput = document.getElementById("place-type");
 const placeDateInput = document.getElementById("place-date");
+const placeDateLockBtn = document.getElementById("place-date-lock-btn");
 const placeNotesInput = document.getElementById("place-notes");
+const placeNoteLockBtn = document.getElementById("place-note-lock-btn");
 const btnCancel = document.getElementById("btn-cancel");
 
 const placesListEl = document.getElementById("places-list");
@@ -132,12 +136,14 @@ const wishlistStatPercentEl = document.getElementById("wishlist-stat-percent");
 const wishlistStatCountriesEl = document.getElementById("wishlist-stat-countries");
 
 const selectionCallout = document.getElementById("selection-callout");
-const tabButtons = Array.from(document.querySelectorAll(".tab"));
+const tabButtons = Array.from(document.querySelectorAll(".tab[data-view]"));
 
 // Pagine Esplora & Profilo
 const explorePage = document.getElementById("explore-page");
 const exploreUserInput = document.getElementById("explore-user-input");
 const exploreResultsList = document.getElementById("explore-results-list");
+const friendRequestsSection = document.getElementById("friend-requests-section");
+const friendRequestsList = document.getElementById("friend-requests-list");
 
 const profilePage = document.getElementById("profile-page");
 const profileHeroAvatarBtn = document.getElementById("profile-hero-avatar-btn");
@@ -146,7 +152,9 @@ const profileVisibilityBadge = document.getElementById("profile-visibility-badge
 const profileStatStates = document.getElementById("profile-stat-states");
 const profileStatCities = document.getElementById("profile-stat-cities");
 const profileStatWishlist = document.getElementById("profile-stat-wishlist");
-const btnProfileOpenAccount = document.getElementById("btn-profile-open-account");
+const profileStatFriends = document.getElementById("profile-stat-friends");
+const profileFriendActions = document.getElementById("profile-friend-actions");
+const btnFriendshipAction = document.getElementById("btn-friendship-action");
 const profileBioDisplay = document.getElementById("profile-bio-display");
 const btnEditBio = document.getElementById("btn-edit-bio");
 const profileBioForm = document.getElementById("profile-bio-form");
@@ -159,6 +167,12 @@ const top3Slot1 = document.getElementById("top3-slot-1");
 const top3Slot2 = document.getElementById("top3-slot-2");
 const top3Slot3 = document.getElementById("top3-slot-3");
 const btnCancelTop3 = document.getElementById("btn-cancel-top3");
+const profileMapsLockedNotice = document.getElementById("profile-maps-locked-notice");
+const profileOtherMapsBar = document.getElementById("profile-other-maps-bar");
+const btnOtherMapCities = document.getElementById("btn-other-map-cities");
+const btnOtherMapCountries = document.getElementById("btn-other-map-countries");
+const btnOtherMapWishlist = document.getElementById("btn-other-map-wishlist");
+const profileFeedList = document.getElementById("profile-feed-list");
 
 // Pagina Account a Schermo Intero
 const accountPage = document.getElementById("account-page");
@@ -181,6 +195,20 @@ const confirmPasswordInput = document.getElementById("confirm-password-input");
 const btnSendResetEmail = document.getElementById("btn-send-reset-email");
 const accountFeedback = document.getElementById("account-feedback");
 
+// Composer Modal (+)
+const composerModal = document.getElementById("composer-modal");
+const btnCloseComposer = document.getElementById("btn-close-composer");
+const btnCancelComposer = document.getElementById("btn-cancel-composer");
+const composerForm = document.getElementById("composer-form");
+const composerPlaceSelect = document.getElementById("composer-place-select");
+const composerPeriodInput = document.getElementById("composer-period-input");
+const composerPeriodLockBtn = document.getElementById("composer-period-lock-btn");
+const composerNoteInput = document.getElementById("composer-note-input");
+const composerNoteLockBtn = document.getElementById("composer-note-lock-btn");
+const composerPhotosLockBtn = document.getElementById("composer-photos-lock-btn");
+const composerPhotosGrid = document.getElementById("composer-photos-grid");
+const composerPhotoInput = document.getElementById("composer-photo-input");
+
 // Pagina Dettaglio Luogo
 const placeDetailPage = document.getElementById("place-detail-page");
 const btnDetailBack = document.getElementById("btn-detail-back");
@@ -196,7 +224,6 @@ const detailPhotoInput = document.getElementById("detail-photo-input");
 const detailPhotoUploadLabel = document.getElementById("detail-photo-upload-label");
 const detailPhotosLockBtn = document.getElementById("detail-photos-lock-btn");
 const detailOwnerActions = document.getElementById("detail-owner-actions");
-const btnDetailSave = document.getElementById("btn-detail-save");
 const btnDetailCancel = document.getElementById("btn-detail-cancel");
 const detailFriendActions = document.getElementById("detail-friend-actions");
 const btnDetailCopyVisited = document.getElementById("btn-detail-copy-visited");
@@ -230,9 +257,13 @@ let countriesGeoData = null;
 let isRegisterMode = false;
 let currentUser = null;
 let unsubscribePlaces = null;
+let unsubscribePosts = null;
 let unsubscribeUserProfile = null;
+let unsubscribeFriendships = null;
 let unsubscribeViewingUser = null;
 let unsubscribeViewingPlaces = null;
+let unsubscribeViewingPosts = null;
+let unsubscribeViewingFriendships = null;
 
 let isNewRegistrationPending = false;
 let onboardingAvatarData = "";
@@ -252,11 +283,18 @@ let myProfile = {
   }
 };
 
+let myFriendsIds = new Set();
+let incomingRequestsIds = new Set();
+let outgoingRequestsIds = new Set();
+
 let viewingUserId = null;
 let viewingProfile = null;
 let viewingPlaces = [];
+let viewingPosts = [];
+let viewingFriendsCount = 0;
 
 let places = [];
+let posts = [];
 let currentView = "profile";
 let activeCalloutPlaceId = null;
 let activeDraftPlace = null;
@@ -267,6 +305,15 @@ let exploreTimeout = null;
 let toastTimeout = null;
 let mobileListExpanded = false;
 const expandedGroups = new Set();
+
+// Stato lucchetti form aggiunta luogo & composer
+let newPlaceLocks = { periodPrivate: true, notePrivate: true };
+let composerDraft = {
+  periodPrivate: true,
+  notePrivate: true,
+  photosPrivate: true,
+  photos: []
+};
 
 // Stato Cropper
 let cropImage = null;
@@ -285,8 +332,18 @@ function isViewingOtherUser() {
   return Boolean(viewingUserId && currentUser && viewingUserId !== currentUser.uid);
 }
 
+function canViewOtherUserMaps() {
+  if (!isViewingOtherUser()) return true;
+  if (viewingProfile?.isPublic) return true;
+  return myFriendsIds.has(viewingUserId);
+}
+
 function getEffectivePlaces() {
   return isViewingOtherUser() ? viewingPlaces : places;
+}
+
+function getEffectivePosts() {
+  return isViewingOtherUser() ? viewingPosts : posts;
 }
 
 function getEffectiveProfile() {
@@ -653,7 +710,7 @@ changePasswordForm.addEventListener("submit", async (e) => {
     confirmPasswordInput.value = "";
     showAccountFeedback("Password aggiornata con successo.", "success");
   } catch (err) {
-    if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
+    if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
       showAccountFeedback("La password attuale non è corretta.");
     } else {
       showAccountFeedback("Impossibile aggiornare la password. Riprova.");
@@ -701,6 +758,13 @@ authForm.addEventListener("submit", async (e) => {
   const email = authEmailInput.value.trim();
   const password = authPasswordInput.value;
 
+  if (!email || !password) {
+    authError.textContent = "Inserisci email e password.";
+    authError.classList.remove("hidden");
+    return;
+  }
+
+  authSubmitBtn.disabled = true;
   try {
     if (isRegisterMode) {
       isNewRegistrationPending = true;
@@ -712,14 +776,19 @@ authForm.addEventListener("submit", async (e) => {
   } catch (err) {
     isNewRegistrationPending = false;
     let msg = "Errore di autenticazione.";
-    if (err.code === "auth/email-already-in-use") msg = "Questa email è già registrata.";
-    else if (err.code === "auth/invalid-email") msg = "Inserisci un'email valida.";
-    else if (err.code === "auth/weak-password") msg = "La password deve avere almeno 6 caratteri.";
-    else if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found" || err.code === "auth/wrong-password") {
+    const code = err?.code || "";
+    if (code === "auth/email-already-in-use") msg = "Questa email è già registrata.";
+    else if (code === "auth/invalid-email") msg = "Inserisci un'email valida.";
+    else if (code === "auth/weak-password") msg = "La password deve avere almeno 6 caratteri.";
+    else if (code === "auth/invalid-credential" || code === "auth/user-not-found" || code === "auth/wrong-password") {
       msg = "Email o password non corretti.";
+    } else if (code === "auth/network-request-failed") {
+      msg = "Errore di rete durante l'accesso.";
     }
     authError.textContent = msg;
     authError.classList.remove("hidden");
+  } finally {
+    authSubmitBtn.disabled = false;
   }
 });
 
@@ -728,7 +797,9 @@ async function handleLogout() {
   accountPage.classList.add("hidden");
   exitFriendMode(false);
   if (unsubscribePlaces) unsubscribePlaces();
+  if (unsubscribePosts) unsubscribePosts();
   if (unsubscribeUserProfile) unsubscribeUserProfile();
+  if (unsubscribeFriendships) unsubscribeFriendships();
   await signOut(auth);
 }
 
@@ -737,14 +808,10 @@ btnLogoutDesktop.addEventListener("click", handleLogout);
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
-  if (unsubscribePlaces) {
-    unsubscribePlaces();
-    unsubscribePlaces = null;
-  }
-  if (unsubscribeUserProfile) {
-    unsubscribeUserProfile();
-    unsubscribeUserProfile = null;
-  }
+  if (unsubscribePlaces) { unsubscribePlaces(); unsubscribePlaces = null; }
+  if (unsubscribePosts) { unsubscribePosts(); unsubscribePosts = null; }
+  if (unsubscribeUserProfile) { unsubscribeUserProfile(); unsubscribeUserProfile = null; }
+  if (unsubscribeFriendships) { unsubscribeFriendships(); unsubscribeFriendships = null; }
 
   if (!user) {
     authScreen.classList.remove("hidden");
@@ -757,22 +824,26 @@ onAuthStateChanged(auth, async (user) => {
   appShell.classList.remove("hidden");
 
   const userRef = doc(db, "users", user.uid);
-  const snap = await getDoc(userRef);
-  if (!snap.exists()) {
-    const defaultUsername = (user.email || "viaggiatore").split("@")[0];
-    await setDoc(userRef, {
-      username: defaultUsername,
-      usernameLower: defaultUsername.toLowerCase(),
-      isPublic: false,
-      bio: "",
-      avatarData: "",
-      top3: [],
-      contentLocks: {
-        notesPrivate: true,
-        periodPrivate: true,
-        photosPrivate: true
-      }
-    });
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      const defaultUsername = (user.email || "viaggiatore").split("@")[0];
+      await setDoc(userRef, {
+        username: defaultUsername,
+        usernameLower: defaultUsername.toLowerCase(),
+        isPublic: false,
+        bio: "",
+        avatarData: "",
+        top3: [],
+        contentLocks: {
+          notesPrivate: true,
+          periodPrivate: true,
+          photosPrivate: true
+        }
+      });
+    }
+  } catch {
+    // Continua anche se il documento verrà sincronizzato da onSnapshot
   }
 
   unsubscribeUserProfile = onSnapshot(userRef, (docSnap) => {
@@ -796,16 +867,48 @@ onAuthStateChanged(auth, async (user) => {
     renderProfilePage();
   });
 
+  unsubscribeFriendships = onSnapshot(collection(db, "friendships"), (snap) => {
+    const nextFriends = new Set();
+    const nextIncoming = new Set();
+    const nextOutgoing = new Set();
+
+    snap.forEach((d) => {
+      const f = d.data();
+      if (f.status === "accepted") {
+        if (f.requesterId === user.uid) nextFriends.add(f.recipientId);
+        if (f.recipientId === user.uid) nextFriends.add(f.requesterId);
+      } else if (f.status === "pending") {
+        if (f.recipientId === user.uid) nextIncoming.add(f.requesterId);
+        if (f.requesterId === user.uid) nextOutgoing.add(f.recipientId);
+      }
+    });
+
+    myFriendsIds = nextFriends;
+    incomingRequestsIds = nextIncoming;
+    outgoingRequestsIds = nextOutgoing;
+
+    renderProfilePage();
+    if (currentView === "explore") {
+      renderExploreResults(exploreUserInput.value.trim());
+    }
+  });
+
   if (isNewRegistrationPending) {
     openOnboardingModal();
   }
 
   setView("profile");
 
-  const placesCol = collection(db, "users", user.uid, "places");
-  unsubscribePlaces = onSnapshot(placesCol, (snapshot) => {
+  unsubscribePlaces = onSnapshot(collection(db, "users", user.uid, "places"), (snapshot) => {
     places = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
     refreshAll();
+  });
+
+  unsubscribePosts = onSnapshot(collection(db, "users", user.uid, "posts"), (snapshot) => {
+    posts = snapshot.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    renderProfilePage();
   });
 });
 
@@ -861,23 +964,44 @@ document.addEventListener("click", (e) => {
 
 btnAccountMobile.addEventListener("click", openAccountPage);
 btnAccountDesktop.addEventListener("click", openAccountPage);
-btnProfileOpenAccount.addEventListener("click", openAccountPage);
 btnCloseAccountPage.addEventListener("click", closeAccountPage);
-desktopAvatarBtn.addEventListener("click", () => setView("profile"));
+
+// Le icone in alto portano sempre sul proprio profilo / proprie sezioni
+desktopAvatarBtn.addEventListener("click", () => {
+  exitFriendMode(false);
+  setView("profile");
+});
 mobileAvatarBtn.addEventListener("click", () => {
   closeMenus();
+  exitFriendMode(false);
   setView("profile");
 });
 profileHeroAvatarBtn.addEventListener("click", () => {
   if (!isViewingOtherUser()) openAccountPage();
 });
 
-function setView(viewName) {
+function setView(viewName, options = {}) {
+  const preserveFriend = Boolean(options.preserveFriend);
+  if (!preserveFriend && isViewingOtherUser() && viewName !== "profile") {
+    exitFriendMode(false);
+  }
+
+  if (
+    isViewingOtherUser() &&
+    (viewName === "cities" || viewName === "countries" || viewName === "wishlist") &&
+    !canViewOtherUserMaps()
+  ) {
+    showToast("Questo profilo è privato: solo gli amici possono vedere le mappe");
+    setView("profile", { preserveFriend: true });
+    return;
+  }
+
   currentView = viewName;
   clearSelection();
 
   tabButtons.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === viewName);
+    const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
+    btn.classList.toggle("active", isOwnActive);
   });
 
   mapLayout.classList.add("hidden");
@@ -897,7 +1021,7 @@ function setView(viewName) {
   }
 
   mapLayout.classList.remove("hidden");
-  setTimeout(() => map.invalidateSize(), 50);
+  setTimeout(() => map.invalidateSize(), 60);
   renderSidebarList();
   renderStats();
   renderMapMarkers();
@@ -910,7 +1034,160 @@ tabButtons.forEach((btn) => {
   });
 });
 
-// --- Visita Profilo Altri Utenti ---
+// --- Composer (+) Recensioni / Note e Foto ---
+btnOpenPostModal?.addEventListener("click", () => {
+  if (!currentUser) return;
+  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
+  composerDraft = {
+    periodPrivate: Boolean(locks.periodPrivate),
+    notePrivate: Boolean(locks.notesPrivate),
+    photosPrivate: Boolean(locks.photosPrivate),
+    photos: []
+  };
+
+  composerPlaceSelect.innerHTML = `<option value="">— Nessun luogo specifico —</option>`;
+  places.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.countryName ? `${p.name} (${p.countryName})` : p.name;
+    composerPlaceSelect.appendChild(opt);
+  });
+
+  composerPeriodInput.value = "";
+  composerNoteInput.value = "";
+  renderLockButton(composerPeriodLockBtn, composerDraft.periodPrivate);
+  renderLockButton(composerNoteLockBtn, composerDraft.notePrivate);
+  renderLockButton(composerPhotosLockBtn, composerDraft.photosPrivate);
+  renderComposerPhotos();
+  composerModal.classList.remove("hidden");
+});
+
+function closeComposerModal() {
+  composerModal.classList.add("hidden");
+  composerPhotoInput.value = "";
+}
+
+btnCloseComposer.addEventListener("click", closeComposerModal);
+btnCancelComposer.addEventListener("click", closeComposerModal);
+
+composerPeriodLockBtn.addEventListener("click", () => {
+  composerDraft.periodPrivate = !composerDraft.periodPrivate;
+  renderLockButton(composerPeriodLockBtn, composerDraft.periodPrivate);
+});
+
+composerNoteLockBtn.addEventListener("click", () => {
+  composerDraft.notePrivate = !composerDraft.notePrivate;
+  renderLockButton(composerNoteLockBtn, composerDraft.notePrivate);
+});
+
+composerPhotosLockBtn.addEventListener("click", () => {
+  composerDraft.photosPrivate = !composerDraft.photosPrivate;
+  renderLockButton(composerPhotosLockBtn, composerDraft.photosPrivate);
+});
+
+composerPhotoInput.addEventListener("change", async (e) => {
+  const files = Array.from(e.target.files || []);
+  for (const file of files) {
+    const compressed = await compressImageFile(file);
+    if (compressed) composerDraft.photos.push(compressed);
+  }
+  composerPhotoInput.value = "";
+  renderComposerPhotos();
+});
+
+function renderComposerPhotos() {
+  composerPhotosGrid.innerHTML = "";
+  composerDraft.photos.forEach((src, idx) => {
+    const thumb = document.createElement("div");
+    thumb.className = "place-photo-thumb";
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = "Anteprima foto";
+    img.addEventListener("click", () => openLightbox(src));
+    const rem = document.createElement("button");
+    rem.type = "button";
+    rem.className = "place-photo-remove";
+    rem.textContent = "✕";
+    rem.addEventListener("click", (e) => {
+      e.stopPropagation();
+      composerDraft.photos.splice(idx, 1);
+      renderComposerPhotos();
+    });
+    thumb.appendChild(img);
+    thumb.appendChild(rem);
+    composerPhotosGrid.appendChild(thumb);
+  });
+}
+
+composerForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!currentUser) return;
+
+  const selectedPlace = places.find((p) => p.id === composerPlaceSelect.value);
+  const period = composerPeriodInput.value.trim();
+  const note = composerNoteInput.value.trim();
+
+  if (!note && composerDraft.photos.length === 0) {
+    showToast("Scrivi una nota o aggiungi almeno una foto");
+    return;
+  }
+
+  const newRef = doc(collection(db, "users", currentUser.uid, "posts"));
+  await setDoc(newRef, {
+    placeId: selectedPlace?.id || "",
+    placeName: selectedPlace?.name || "",
+    countryName: selectedPlace?.countryName || "",
+    period,
+    note,
+    photos: [...composerDraft.photos],
+    privacy: {
+      periodPrivate: Boolean(composerDraft.periodPrivate),
+      notePrivate: Boolean(composerDraft.notePrivate),
+      photosPrivate: Boolean(composerDraft.photosPrivate)
+    },
+    createdAt: Date.now()
+  });
+
+  closeComposerModal();
+  showToast("Pubblicato");
+});
+
+// --- Esplora, Amicizie & Visita Profilo Altri Utenti ---
+function friendshipDocId(uidA, uidB) {
+  return [uidA, uidB].sort().join("_");
+}
+
+async function sendFriendRequest(targetUid) {
+  if (!currentUser || targetUid === currentUser.uid) return;
+  const docId = friendshipDocId(currentUser.uid, targetUid);
+  await setDoc(doc(db, "friendships", docId), {
+    requesterId: currentUser.uid,
+    recipientId: targetUid,
+    status: "pending",
+    updatedAt: Date.now()
+  });
+  showToast("Richiesta di amicizia inviata");
+}
+
+async function acceptFriendRequest(requesterUid) {
+  if (!currentUser) return;
+  const docId = friendshipDocId(currentUser.uid, requesterUid);
+  await setDoc(doc(db, "friendships", docId), {
+    requesterId: requesterUid,
+    recipientId: currentUser.uid,
+    status: "accepted",
+    updatedAt: Date.now()
+  }, { merge: true });
+  showToast("Siete ora amici");
+}
+
+async function removeOrCancelFriendship(otherUid) {
+  if (!currentUser) return;
+  const docId = friendshipDocId(currentUser.uid, otherUid);
+  await deleteDoc(doc(db, "friendships", docId));
+  showToast("Amicizia rimossa");
+}
+
 exploreUserInput.addEventListener("input", () => {
   clearTimeout(exploreTimeout);
   exploreTimeout = setTimeout(() => {
@@ -921,28 +1198,76 @@ exploreUserInput.addEventListener("input", () => {
 async function renderExploreResults(term) {
   if (!currentUser) return;
   const qLower = term.toLowerCase();
-  const snap = await getDocs(query(collection(db, "users"), orderBy("usernameLower"), limit(40)));
-  const items = [];
+  const snap = await getDocs(query(collection(db, "users"), orderBy("usernameLower"), limit(50)));
+  const allUsers = [];
   snap.forEach((d) => {
-    if (d.id === currentUser.uid) return;
-    const data = d.data();
-    if (!qLower || (data.usernameLower || "").includes(qLower)) {
-      items.push({ id: d.id, ...data });
+    if (d.id !== currentUser.uid) {
+      allUsers.push({ id: d.id, ...d.data() });
     }
   });
 
+  // Richieste in entrata
+  const incomingList = allUsers.filter((u) => incomingRequestsIds.has(u.id));
+  if (incomingList.length > 0) {
+    friendRequestsSection.classList.remove("hidden");
+    friendRequestsList.innerHTML = "";
+    incomingList.forEach((u) => {
+      const row = document.createElement("div");
+      row.className = "user-result-row";
+      row.innerHTML = `
+        <div class="user-result-left">
+          <div class="user-result-avatar">${escapeHtml(getUserInitial(u.username, ""))}</div>
+          <div class="user-result-meta">
+            <span class="user-result-name">@${escapeHtml(u.username || "utente")}</span>
+          </div>
+        </div>
+      `;
+      const avEl = row.querySelector(".user-result-avatar");
+      renderAvatarElement(avEl, u.avatarData, getUserInitial(u.username, ""));
+
+      const acts = document.createElement("div");
+      acts.className = "user-result-actions";
+      const accBtn = document.createElement("button");
+      accBtn.type = "button";
+      accBtn.className = "btn-primary";
+      accBtn.textContent = "Accetta";
+      accBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        acceptFriendRequest(u.id);
+      });
+      const decBtn = document.createElement("button");
+      decBtn.type = "button";
+      decBtn.className = "plain-action-btn";
+      decBtn.textContent = "Rifiuta";
+      decBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        removeOrCancelFriendship(u.id);
+      });
+      acts.appendChild(accBtn);
+      acts.appendChild(decBtn);
+      row.appendChild(acts);
+      row.addEventListener("click", () => enterFriendMode(u.id, u));
+      friendRequestsList.appendChild(row);
+    });
+  } else {
+    friendRequestsSection.classList.add("hidden");
+    friendRequestsList.innerHTML = "";
+  }
+
+  const filtered = allUsers.filter((u) => !qLower || (u.usernameLower || "").includes(qLower));
   exploreResultsList.innerHTML = "";
-  if (items.length === 0) {
+
+  if (filtered.length === 0) {
     const empty = document.createElement("div");
-    empty.className = "user-result-card";
-    empty.textContent = "Nessun viaggiatore trovato.";
+    empty.className = "user-result-row";
+    empty.textContent = "Nessun utente trovato.";
     exploreResultsList.appendChild(empty);
     return;
   }
 
-  items.forEach((u) => {
-    const card = document.createElement("div");
-    card.className = "user-result-card";
+  filtered.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "user-result-row";
 
     const left = document.createElement("div");
     left.className = "user-result-left";
@@ -958,89 +1283,120 @@ async function renderExploreResults(term) {
     nameEl.textContent = `@${u.username || "utente"}`;
     const bioEl = document.createElement("span");
     bioEl.className = "user-result-bio";
-    bioEl.textContent = u.isPublic ? (u.bio || "Profilo pubblico") : "Profilo privato";
+    bioEl.textContent = u.bio || "";
     meta.appendChild(nameEl);
-    meta.appendChild(bioEl);
+    if (u.bio) meta.appendChild(bioEl);
 
     left.appendChild(av);
     left.appendChild(meta);
-    card.appendChild(left);
+    row.appendChild(left);
 
-    if (u.isPublic) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn-primary";
-      btn.textContent = "Visita";
-      btn.addEventListener("click", () => enterFriendMode(u.id, u));
-      card.appendChild(btn);
-    } else {
-      const tag = document.createElement("span");
-      tag.className = "user-private-tag";
-      tag.textContent = "Privato";
-      card.appendChild(tag);
-    }
-
-    exploreResultsList.appendChild(card);
+    // Cliccando sulla riga si apre direttamente il profilo senza scritta "vedi profilo"
+    row.addEventListener("click", () => enterFriendMode(u.id, u));
+    exploreResultsList.appendChild(row);
   });
 }
 
 function enterFriendMode(targetUid, initialProfileData = null) {
   exitFriendMode(false);
   viewingUserId = targetUid;
-  viewingProfile = initialProfileData || { username: "utente", isPublic: true, bio: "", avatarData: "", top3: [] };
+  viewingProfile = initialProfileData || { username: "utente", isPublic: false, bio: "", avatarData: "", top3: [] };
+  viewingPlaces = [];
+  viewingPosts = [];
+  viewingFriendsCount = 0;
 
   friendBanner.classList.remove("hidden");
   renderAvatarElement(friendBannerAvatar, viewingProfile.avatarData, getUserInitial(viewingProfile.username, ""));
-  friendBannerLabel.textContent = `Stai visitando il profilo di @${viewingProfile.username || "utente"}`;
+  friendBannerLabel.textContent = `@${viewingProfile.username || "utente"}`;
 
   unsubscribeViewingUser = onSnapshot(doc(db, "users", targetUid), (snap) => {
     if (!snap.exists()) return;
-    const d = snap.data();
-    if (!d.isPublic) {
-      showToast("Questo profilo è ora privato");
-      exitFriendMode(true);
-      return;
-    }
-    viewingProfile = { id: snap.id, ...d };
+    viewingProfile = { id: snap.id, ...snap.data() };
     renderAvatarElement(friendBannerAvatar, viewingProfile.avatarData, getUserInitial(viewingProfile.username, ""));
-    friendBannerLabel.textContent = `Stai visitando il profilo di @${viewingProfile.username || "utente"}`;
+    friendBannerLabel.textContent = `@${viewingProfile.username || "utente"}`;
     renderProfilePage();
   });
 
   unsubscribeViewingPlaces = onSnapshot(collection(db, "users", targetUid, "places"), (snap) => {
     viewingPlaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    refreshAll();
+    if (currentView === "cities" || currentView === "countries" || currentView === "wishlist") {
+      if (!canViewOtherUserMaps()) {
+        setView("profile", { preserveFriend: true });
+      } else {
+        refreshAll();
+      }
+    } else {
+      renderProfilePage();
+    }
   });
 
-  setView("profile");
+  unsubscribeViewingPosts = onSnapshot(collection(db, "users", targetUid, "posts"), (snap) => {
+    viewingPosts = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    renderProfilePage();
+  });
+
+  unsubscribeViewingFriendships = onSnapshot(collection(db, "friendships"), (snap) => {
+    let count = 0;
+    snap.forEach((d) => {
+      const f = d.data();
+      if (f.status === "accepted" && (f.requesterId === targetUid || f.recipientId === targetUid)) {
+        count += 1;
+      }
+    });
+    viewingFriendsCount = count;
+    renderProfilePage();
+  });
+
+  setView("profile", { preserveFriend: true });
 }
 
 function exitFriendMode(goToMyProfile = true) {
-  if (unsubscribeViewingUser) {
-    unsubscribeViewingUser();
-    unsubscribeViewingUser = null;
-  }
-  if (unsubscribeViewingPlaces) {
-    unsubscribeViewingPlaces();
-    unsubscribeViewingPlaces = null;
-  }
+  if (unsubscribeViewingUser) { unsubscribeViewingUser(); unsubscribeViewingUser = null; }
+  if (unsubscribeViewingPlaces) { unsubscribeViewingPlaces(); unsubscribeViewingPlaces = null; }
+  if (unsubscribeViewingPosts) { unsubscribeViewingPosts(); unsubscribeViewingPosts = null; }
+  if (unsubscribeViewingFriendships) { unsubscribeViewingFriendships(); unsubscribeViewingFriendships = null; }
+
   viewingUserId = null;
   viewingProfile = null;
   viewingPlaces = [];
+  viewingPosts = [];
+  viewingFriendsCount = 0;
   friendBanner.classList.add("hidden");
+
   if (goToMyProfile) {
     setView("profile");
   }
 }
 
 btnFriendExit.addEventListener("click", () => exitFriendMode(true));
-btnFriendViewProfile.addEventListener("click", () => setView("profile"));
+btnFriendViewProfile.addEventListener("click", () => setView("profile", { preserveFriend: true }));
 
-// --- Pagina Profilo ---
+btnOtherMapCities.addEventListener("click", () => setView("cities", { preserveFriend: true }));
+btnOtherMapCountries.addEventListener("click", () => setView("countries", { preserveFriend: true }));
+btnOtherMapWishlist.addEventListener("click", () => setView("wishlist", { preserveFriend: true }));
+
+btnFriendshipAction.addEventListener("click", async () => {
+  if (!isViewingOtherUser()) return;
+  if (myFriendsIds.has(viewingUserId)) {
+    await removeOrCancelFriendship(viewingUserId);
+  } else if (outgoingRequestsIds.has(viewingUserId)) {
+    await removeOrCancelFriendship(viewingUserId);
+  } else if (incomingRequestsIds.has(viewingUserId)) {
+    await acceptFriendRequest(viewingUserId);
+  } else {
+    await sendFriendRequest(viewingUserId);
+  }
+});
+
+// --- Pagina Profilo & Feed ---
 function renderProfilePage() {
   const prof = getEffectiveProfile();
   const list = getEffectivePlaces();
+  const feedItems = getEffectivePosts();
   const other = isViewingOtherUser();
+  const mapsAllowed = canViewOtherUserMaps();
 
   profileHeroUsername.textContent = `@${prof.username || "utente"}`;
   profileVisibilityBadge.textContent = prof.isPublic ? "Pubblico" : "Privato";
@@ -1049,16 +1405,35 @@ function renderProfilePage() {
   const visitedStates = list.filter((p) => p.type === "stato" && p.status !== "wishlist").length;
   const visitedCities = list.filter((p) => p.type !== "stato" && p.status !== "wishlist").length;
   const wishlistCount = list.filter((p) => p.status === "wishlist").length;
+  const friendsCount = other ? viewingFriendsCount : myFriendsIds.size;
 
   profileStatStates.textContent = String(visitedStates);
   profileStatCities.textContent = String(visitedCities);
   profileStatWishlist.textContent = String(wishlistCount);
+  profileStatFriends.textContent = String(friendsCount);
 
   profileBioDisplay.textContent = prof.bio ? prof.bio : "Nessuna biografia inserita.";
   btnEditBio.classList.toggle("hidden", other);
   btnEditTop3.classList.toggle("hidden", other);
-  btnProfileOpenAccount.classList.toggle("hidden", other);
 
+  profileFriendActions.classList.toggle("hidden", !other);
+  if (other) {
+    if (myFriendsIds.has(viewingUserId)) {
+      btnFriendshipAction.textContent = "Amici";
+      btnFriendshipAction.className = "btn-ghost";
+    } else if (outgoingRequestsIds.has(viewingUserId)) {
+      btnFriendshipAction.textContent = "Richiesta inviata";
+      btnFriendshipAction.className = "btn-ghost";
+    } else if (incomingRequestsIds.has(viewingUserId)) {
+      btnFriendshipAction.textContent = "Accetta amicizia";
+      btnFriendshipAction.className = "btn-primary";
+    } else {
+      btnFriendshipAction.textContent = "Aggiungi agli amici";
+      btnFriendshipAction.className = "btn-primary";
+    }
+  }
+
+  // Top 3 sempre visibile
   const top3 = Array.isArray(prof.top3) ? prof.top3 : [];
   profileTop3List.innerHTML = "";
   for (let i = 0; i < 3; i++) {
@@ -1078,6 +1453,178 @@ function renderProfilePage() {
     item.appendChild(info);
     profileTop3List.appendChild(item);
   }
+
+  // Barra delle 3 mappe per profilo altrui o avviso se privato e non amico
+  if (other) {
+    profileOtherMapsBar.classList.toggle("hidden", !mapsAllowed);
+    profileMapsLockedNotice.classList.toggle("hidden", mapsAllowed);
+  } else {
+    profileOtherMapsBar.classList.add("hidden");
+    profileMapsLockedNotice.classList.add("hidden");
+  }
+
+  renderProfileFeed(feedItems, other, mapsAllowed);
+}
+
+function renderProfileFeed(feedItems, other, mapsAllowed) {
+  profileFeedList.innerHTML = "";
+
+  // Costruiamo voci feed unendo post dedicati e luoghi con nota/foto
+  const combined = [...feedItems];
+  places.forEach((p) => {
+    if (other && !mapsAllowed) return;
+    if (p.notes || (Array.isArray(p.photos) && p.photos.length > 0)) {
+      combined.push({
+        id: `place_${p.id}`,
+        placeId: p.id,
+        placeName: p.name,
+        countryName: p.countryName || "",
+        period: p.date || "",
+        note: p.notes || "",
+        photos: Array.isArray(p.photos) ? p.photos : [],
+        privacy: p.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true },
+        createdAt: p.createdAt || 0,
+        fromPlace: true
+      });
+    }
+  });
+
+  if (other) {
+    // Se si visita un altro utente, usiamo solo i suoi post/luoghi caricati
+    combined.length = 0;
+    viewingPosts.forEach((post) => combined.push(post));
+    if (mapsAllowed) {
+      viewingPlaces.forEach((p) => {
+        if (p.notes || (Array.isArray(p.photos) && p.photos.length > 0)) {
+          combined.push({
+            id: `place_${p.id}`,
+            placeId: p.id,
+            placeName: p.name,
+            countryName: p.countryName || "",
+            period: p.date || "",
+            note: p.notes || "",
+            photos: Array.isArray(p.photos) ? p.photos : [],
+            privacy: p.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true },
+            createdAt: p.createdAt || 0,
+            fromPlace: true
+          });
+        }
+      });
+    }
+  }
+
+  combined.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  if (combined.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "profile-bio-text";
+    empty.style.color = "#71717a";
+    empty.textContent = "Nessuna recensione, nota o foto pubblicata.";
+    profileFeedList.appendChild(empty);
+    return;
+  }
+
+  combined.forEach((entry) => {
+    const priv = entry.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true };
+    const showPeriod = entry.period && (!other || !priv.periodPrivate);
+    const showNote = entry.note && (!other || !priv.notePrivate);
+    const showPhotos = Array.isArray(entry.photos) && entry.photos.length > 0 && (!other || !priv.photosPrivate);
+
+    if (other && !showPeriod && !showNote && !showPhotos) return;
+
+    const card = document.createElement("article");
+    card.className = "feed-entry";
+
+    const head = document.createElement("div");
+    head.className = "feed-entry-head";
+    const placeTitle = document.createElement("span");
+    placeTitle.className = "feed-entry-place";
+    placeTitle.textContent = entry.placeName
+      ? `${entry.placeName}${entry.countryName ? ` · ${entry.countryName}` : ""}`
+      : "Viaggio";
+    head.appendChild(placeTitle);
+
+    if (showPeriod) {
+      const per = document.createElement("span");
+      per.className = "feed-entry-period";
+      per.textContent = entry.period;
+      head.appendChild(per);
+    }
+    card.appendChild(head);
+
+    if (showNote) {
+      const noteEl = document.createElement("p");
+      noteEl.className = "feed-entry-note";
+      noteEl.textContent = entry.note;
+      card.appendChild(noteEl);
+    }
+
+    if (showPhotos) {
+      const grid = document.createElement("div");
+      grid.className = "place-photos-grid";
+      entry.photos.forEach((src) => {
+        const thumb = document.createElement("div");
+        thumb.className = "place-photo-thumb";
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = entry.placeName || "Foto viaggio";
+        img.addEventListener("click", () => openLightbox(src));
+        thumb.appendChild(img);
+        grid.appendChild(thumb);
+      });
+      card.appendChild(grid);
+    }
+
+    // Lucchetti modificabili anche post-pubblicazione per il proprietario
+    if (!other && currentUser) {
+      const controls = document.createElement("div");
+      controls.className = "feed-entry-controls";
+
+      const updatePostLock = async (fieldKey, currentVal) => {
+        const nextVal = !currentVal;
+        const nextPriv = { ...priv, [fieldKey]: nextVal };
+        if (entry.fromPlace && entry.placeId) {
+          await setDoc(doc(db, "users", currentUser.uid, "places", entry.placeId), { privacy: nextPriv }, { merge: true });
+        } else {
+          await setDoc(doc(db, "users", currentUser.uid, "posts", entry.id), { privacy: nextPriv }, { merge: true });
+        }
+        showToast(nextVal ? "Impostato su Privato" : "Impostato su Pubblico");
+      };
+
+      if (entry.note) {
+        const nBtn = document.createElement("button");
+        nBtn.type = "button";
+        nBtn.className = "lock-toggle-btn";
+        renderLockButton(nBtn, Boolean(priv.notePrivate));
+        nBtn.addEventListener("click", () => updatePostLock("notePrivate", Boolean(priv.notePrivate)));
+        controls.appendChild(nBtn);
+      }
+
+      if (entry.period) {
+        const dBtn = document.createElement("button");
+        dBtn.type = "button";
+        dBtn.className = "lock-toggle-btn";
+        renderLockButton(dBtn, Boolean(priv.periodPrivate));
+        dBtn.addEventListener("click", () => updatePostLock("periodPrivate", Boolean(priv.periodPrivate)));
+        controls.appendChild(dBtn);
+      }
+
+      if (Array.isArray(entry.photos) && entry.photos.length > 0) {
+        const pBtn = document.createElement("button");
+        pBtn.type = "button";
+        pBtn.className = "lock-toggle-btn";
+        renderLockButton(pBtn, Boolean(priv.photosPrivate));
+        pBtn.addEventListener("click", () => updatePostLock("photosPrivate", Boolean(priv.photosPrivate)));
+        controls.appendChild(pBtn);
+      }
+
+      if (controls.children.length > 0) {
+        card.appendChild(controls);
+      }
+    }
+
+    profileFeedList.appendChild(card);
+  });
 }
 
 btnEditBio.addEventListener("click", () => {
@@ -1173,7 +1720,7 @@ async function handleSearchQuery(term, resultsEl) {
       const namePart = item.name || item.display_name.split(",")[0];
       const countryCode = (item.address?.country_code || "").toUpperCase();
       const countryName = item.address?.country || "";
-      const isCountry = item.addresstype === "country" || item.type === "administrative" && !item.address?.city && !item.address?.town && !item.address?.village;
+      const isCountry = item.addresstype === "country" || (item.type === "administrative" && !item.address?.city && !item.address?.town && !item.address?.village);
 
       const textSpan = document.createElement("span");
       textSpan.className = "search-item-text";
@@ -1219,11 +1766,29 @@ mobileSearchInput?.addEventListener("input", () => {
   searchTimeout = setTimeout(() => handleSearchQuery(mobileSearchInput.value, mobileSearchResults), 250);
 });
 
+placeDateLockBtn?.addEventListener("click", () => {
+  newPlaceLocks.periodPrivate = !newPlaceLocks.periodPrivate;
+  renderLockButton(placeDateLockBtn, newPlaceLocks.periodPrivate);
+});
+
+placeNoteLockBtn?.addEventListener("click", () => {
+  newPlaceLocks.notePrivate = !newPlaceLocks.notePrivate;
+  renderLockButton(placeNoteLockBtn, newPlaceLocks.notePrivate);
+});
+
 function selectSearchResult(res) {
   if (isViewingOtherUser()) return;
   if (currentView !== "cities" && currentView !== "countries" && currentView !== "wishlist") {
     setView("cities");
   }
+
+  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
+  newPlaceLocks = {
+    periodPrivate: Boolean(locks.periodPrivate),
+    notePrivate: Boolean(locks.notesPrivate)
+  };
+  renderLockButton(placeDateLockBtn, newPlaceLocks.periodPrivate);
+  renderLockButton(placeNoteLockBtn, newPlaceLocks.notePrivate);
 
   selectedNameEl.textContent = res.name;
   placeLatInput.value = String(res.lat);
@@ -1268,9 +1833,9 @@ placeForm?.addEventListener("submit", async (e) => {
     notes: placeNotesInput.value.trim(),
     photos: [],
     privacy: {
-      datePrivate: locks.periodPrivate,
-      notePrivate: locks.notesPrivate,
-      photosPrivate: locks.photosPrivate
+      datePrivate: Boolean(newPlaceLocks.periodPrivate),
+      notePrivate: Boolean(newPlaceLocks.notePrivate),
+      photosPrivate: Boolean(locks.photosPrivate)
     },
     createdAt: Date.now()
   };
@@ -1310,7 +1875,6 @@ function renderStats() {
   const isCountriesTab = currentView === "countries";
   const isWishlistTab = currentView === "wishlist";
 
-  // Nella pagina Stati, percentuale e grafico dei visitati sono arancioni
   if (isCountriesTab) {
     pieSliceEl.style.stroke = "#ea580c";
     statPercentEl.style.color = "#ea580c";
@@ -1544,6 +2108,65 @@ async function ensureCountriesGeoJson() {
   return countriesGeoData;
 }
 
+const ISO2_TO_ISO3 = {
+  IT: "ITA", FR: "FRA", DE: "DEU", ES: "ESP", PT: "PRT", GB: "GBR", UK: "GBR",
+  CH: "CHE", AT: "AUT", BE: "BEL", NL: "NLD", LU: "LUX", GR: "GRC", SE: "SWE",
+  NO: "NOR", FI: "FIN", DK: "DNK", IE: "IRL", PL: "POL", CZ: "CZE", SK: "SVK",
+  HU: "HUN", RO: "ROU", BG: "BGR", HR: "HRV", SI: "SVN", RS: "SRB", BA: "BIH",
+  ME: "MNE", MK: "MKD", AL: "ALB", EE: "EST", LV: "LVA", LT: "LTU", UA: "UKR",
+  BY: "BLR", MD: "MDA", IS: "ISL", MT: "MLT", CY: "CYP",
+  US: "USA", CA: "CAN", MX: "MEX", BR: "BRA", AR: "ARG", CL: "CHL", CO: "COL",
+  PE: "PER", VE: "VEN", UY: "URY", PY: "PRY", BO: "BOL", EC: "ECU", CU: "CUB",
+  DO: "DOM", JM: "JAM", CR: "CRI", PA: "PAN",
+  JP: "JPN", CN: "CHN", KR: "KOR", KP: "PRK", IN: "IND", TH: "THA", VN: "VNM",
+  ID: "IDN", MY: "MYS", PH: "PHL", SG: "SGP", TR: "TUR", IL: "ISR", JO: "JOR",
+  AE: "ARE", SA: "SAU", QA: "QAT", EG: "EGY", MA: "MAR", TN: "TUN", DZ: "DZA",
+  ZA: "ZAF", KE: "KEN", TZ: "TZA", MG: "MDG", ET: "ETH", NG: "NGA", GH: "GHA",
+  AU: "AUS", NZ: "NZL"
+};
+
+const NAME_ALIASES = {
+  "italia": ["italy", "italia"],
+  "stati uniti": ["united states of america", "united states", "usa"],
+  "regno unito": ["united kingdom", "great britain"],
+  "spagna": ["spain"],
+  "francia": ["france"],
+  "germania": ["germany"],
+  "portogallo": ["portugal"],
+  "svizzera": ["switzerland"],
+  "austria": ["austria"],
+  "grecia": ["greece"],
+  "giappone": ["japan"],
+  "cina": ["china"],
+  "brasile": ["brazil"],
+  "argentina": ["argentina"],
+  "marocco": ["morocco"],
+  "egitto": ["egypt"],
+  "madagascar": ["madagascar"]
+};
+
+function matchGeoFeatureToState(feature, visitedStates) {
+  const fName = (feature.properties?.name || "").trim().toLowerCase();
+  const fId = (feature.id || "").trim().toUpperCase();
+  const fIsoA2 = (feature.properties?.["ISO3166-1-Alpha-2"] || feature.properties?.iso_a2 || "").trim().toUpperCase();
+  const fIsoA3 = (feature.properties?.["ISO3166-1-Alpha-3"] || feature.properties?.iso_a3 || "").trim().toUpperCase();
+
+  return visitedStates.find((s) => {
+    const sName = (s.name || "").trim().toLowerCase();
+    const sCode2 = (s.countryCode || "").trim().toUpperCase();
+    const sCode3 = ISO2_TO_ISO3[sCode2] || sCode2;
+
+    if (sCode2 && ((fIsoA2 && fIsoA2 === sCode2) || (fId && fId === sCode2))) return true;
+    if (sCode3 && ((fIsoA3 && fIsoA3 === sCode3) || (fId && fId === sCode3))) return true;
+    if (sName && fName === sName) return true;
+
+    const aliases = NAME_ALIASES[sName];
+    if (aliases && aliases.includes(fName)) return true;
+
+    return false;
+  });
+}
+
 async function renderCountriesLayer() {
   if (countriesGeoLayer) {
     map.removeLayer(countriesGeoLayer);
@@ -1583,16 +2206,6 @@ async function renderCountriesLayer() {
       }
     }
   }).addTo(map);
-}
-
-function matchGeoFeatureToState(feature, visitedStates) {
-  const fName = (feature.properties?.name || "").toLowerCase();
-  const fCode = (feature.id || "").toUpperCase();
-  return visitedStates.find((s) => {
-    const sName = (s.name || "").toLowerCase();
-    const sCode = (s.countryCode || "").toUpperCase();
-    return (sCode && (fCode === sCode || fCode.startsWith(sCode))) || (sName && fName === sName);
-  });
 }
 
 // --- Callout & Pagina Dettaglio Luogo ---
@@ -1715,7 +2328,7 @@ function openPlaceCallout(place) {
 
     const detailBtn = document.createElement("button");
     detailBtn.type = "button";
-    detailBtn.className = "btn-ghost";
+    detailBtn.className = "plain-action-btn";
     detailBtn.textContent = "Foto e dettagli";
     detailBtn.addEventListener("click", () => openDetailPage(activeDraftPlace));
 
