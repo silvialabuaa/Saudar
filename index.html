@@ -17,11 +17,6 @@
       <p id="auth-subtitle" class="auth-subtitle">Accedi al tuo profilo di viaggio</p>
 
       <form id="auth-form" class="auth-form">
-        <div id="auth-username-field" class="form-group hidden">
-          <label for="auth-username">Nome utente</label>
-          <input type="text" id="auth-username" placeholder="es. silvia.travels" autocomplete="username" />
-        </div>
-
         <div class="form-group">
           <label for="auth-email">Email</label>
           <input type="email" id="auth-email" required placeholder="nome@esempio.com" autocomplete="email" />
@@ -41,6 +36,63 @@
         <span id="auth-switch-text">Non hai ancora un account?</span>
         <button type="button" id="auth-switch-btn" class="link-btn">Registrati</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Configurazione Iniziale Post-Registrazione -->
+  <div id="onboarding-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="modal-card onboarding-card">
+      <div class="modal-header">
+        <h2 id="onboarding-title">Configura il tuo profilo</h2>
+      </div>
+      <p class="account-hint">Nome utente e visibilità del profilo sono obbligatori. Foto e biografia sono facoltativi e puoi saltarli.</p>
+
+      <form id="onboarding-form" class="account-form">
+        <div class="form-group">
+          <label for="onboarding-username">Nome utente (obbligatorio)</label>
+          <input type="text" id="onboarding-username" required placeholder="es. silvia.travels" autocomplete="username" />
+        </div>
+
+        <div class="form-group">
+          <span class="account-label">Visibilità profilo (obbligatoria)</span>
+          <div class="choice-row">
+            <label class="choice-option">
+              <input type="radio" name="onboarding-visibility" value="private" checked />
+              <span>Privato</span>
+            </label>
+            <label class="choice-option">
+              <input type="radio" name="onboarding-visibility" value="public" />
+              <span>Pubblico</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <span class="account-label">Foto profilo (facoltativa)</span>
+          <div class="avatar-editor-row">
+            <div id="onboarding-avatar-preview" class="avatar-preview">S</div>
+            <div class="avatar-editor-actions">
+              <label class="btn-ghost avatar-upload-btn">
+                Carica foto
+                <input type="file" id="onboarding-avatar-input" accept="image/*" hidden />
+              </label>
+              <button type="button" id="btn-onboarding-skip-avatar" class="link-btn">Salta foto</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="onboarding-bio">Biografia (facoltativa)</label>
+          <textarea id="onboarding-bio" rows="3" maxlength="240" placeholder="Scrivi una breve biografia..."></textarea>
+        </div>
+
+        <p id="onboarding-error" class="account-feedback is-error hidden"></p>
+
+        <div class="account-actions onboarding-actions">
+          <button type="submit" id="btn-onboarding-save" class="btn-primary">Completa profilo</button>
+          <button type="button" id="btn-onboarding-skip-optional" class="btn-ghost">Salta foto e bio</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -102,7 +154,7 @@
         <div class="menu-anchor">
           <button type="button" id="btn-desktop-menu-toggle" class="icon-btn" title="Menu" aria-label="Menu" aria-expanded="false">☰</button>
           <div id="desktop-menu-dropdown" class="desktop-menu-dropdown hidden" role="menu">
-            <button type="button" id="btn-account-desktop" class="menu-item-btn" role="menuitem">Impostazioni</button>
+            <button type="button" id="btn-account-desktop" class="menu-item-btn" role="menuitem">Account</button>
             <button type="button" id="btn-export-desktop" class="menu-item-btn" role="menuitem">Esporta JSON</button>
             <label class="menu-item-btn menu-file-label" role="menuitem">
               Importa JSON
@@ -134,7 +186,7 @@
           <button type="button" id="mobile-avatar-btn" class="avatar-btn" title="Il mio profilo" aria-label="Il mio profilo">S</button>
           <span id="mobile-drawer-username" class="mobile-drawer-username"></span>
         </div>
-        <button type="button" id="btn-account-mobile" class="mobile-drawer-item">Impostazioni</button>
+        <button type="button" id="btn-account-mobile" class="mobile-drawer-item">Account</button>
         <button type="button" id="btn-export-mobile" class="mobile-drawer-item">Esporta JSON</button>
         <button type="button" id="btn-import-mobile" class="mobile-drawer-item">Importa JSON</button>
         <input type="file" id="file-import-mobile" accept=".json,application/json" class="hidden" />
@@ -145,10 +197,6 @@
     <!-- Vista Mappa (Città, Stati, Wishlist) -->
     <main id="map-layout" class="map-layout hidden">
       <aside id="sidebar" class="sidebar">
-        <div class="sidebar-compact-rail">
-          <button type="button" id="btn-compact-search" class="compact-rail-btn" title="Cerca luogo" aria-label="Cerca luogo">🔍</button>
-        </div>
-
         <div class="sidebar-body">
           <div class="stats-card" id="stats-card">
             <div class="pies-row">
@@ -213,7 +261,7 @@
             </div>
 
             <div class="form-group">
-              <label for="place-date">Quando</label>
+              <label for="place-date">Periodo</label>
               <input type="text" id="place-date" placeholder="Es. Estate 2025 o 18/11/2026" />
             </div>
 
@@ -268,7 +316,7 @@
       </div>
     </section>
 
-    <!-- Pagina Profilo (Proprio o Pubblico di un altro utente) -->
+    <!-- Pagina Profilo -->
     <section id="profile-page" class="page-view hidden">
       <div class="page-container">
         <div class="profile-hero-card">
@@ -294,7 +342,7 @@
             </div>
           </div>
           <div class="profile-hero-actions">
-            <button type="button" id="btn-profile-open-account" class="btn-ghost">Impostazioni</button>
+            <button type="button" id="btn-profile-open-account" class="btn-ghost">Account</button>
           </div>
         </div>
 
@@ -343,7 +391,99 @@
       </div>
     </section>
 
-    <!-- Pagina Dettaglio Luogo a Schermo Intero su Mobile -->
+    <!-- Pagina Account a Schermo Intero -->
+    <section id="account-page" class="fullscreen-page hidden" aria-labelledby="account-page-title">
+      <div class="fullscreen-page-header">
+        <button type="button" id="btn-close-account-page" class="btn-ghost detail-back-btn">← Indietro</button>
+        <h1 id="account-page-title" class="fullscreen-page-title">Account</h1>
+      </div>
+
+      <div class="fullscreen-page-body">
+        <div class="account-section">
+          <span class="account-label">Foto profilo</span>
+          <div class="avatar-editor-row">
+            <div id="account-avatar-preview" class="avatar-preview">S</div>
+            <div class="avatar-editor-actions">
+              <label class="btn-ghost avatar-upload-btn">
+                Carica foto
+                <input type="file" id="avatar-file-input" accept="image/*" hidden />
+              </label>
+              <button type="button" id="btn-remove-avatar" class="link-btn danger-link hidden">Rimuovi foto</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="account-username-form" class="account-section account-form">
+          <label for="account-username-input">Nome utente</label>
+          <div class="username-inline-row">
+            <input type="text" id="account-username-input" required placeholder="es. silvia.travels" autocomplete="username" />
+            <button type="submit" class="btn-ghost">Salva</button>
+          </div>
+        </form>
+
+        <div class="account-section">
+          <span class="account-label">Visibilità profilo</span>
+          <div class="privacy-switch-row">
+            <span id="account-privacy-status" class="privacy-status-text">Privato</span>
+            <label class="switch">
+              <input type="checkbox" id="account-public-toggle" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="account-section">
+          <span class="account-label">Visibilità contenuti</span>
+          <div class="content-lock-rows">
+            <div class="content-lock-row">
+              <span class="content-lock-label">Note</span>
+              <button type="button" id="btn-lock-notes" class="lock-toggle-btn is-private"></button>
+            </div>
+            <div class="content-lock-row">
+              <span class="content-lock-label">Periodo</span>
+              <button type="button" id="btn-lock-period" class="lock-toggle-btn is-private"></button>
+            </div>
+            <div class="content-lock-row">
+              <span class="content-lock-label">Foto</span>
+              <button type="button" id="btn-lock-photos" class="lock-toggle-btn is-private"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="account-section">
+          <span class="account-label">Email account</span>
+          <p id="account-email-value" class="account-value"></p>
+        </div>
+
+        <form id="change-password-form" class="account-section account-form">
+          <span class="account-label">Cambia password</span>
+
+          <div class="form-group">
+            <label for="current-password-input">Password attuale</label>
+            <input type="password" id="current-password-input" required autocomplete="current-password" />
+          </div>
+
+          <div class="form-group">
+            <label for="new-password-input">Nuova password</label>
+            <input type="password" id="new-password-input" required minlength="6" autocomplete="new-password" />
+          </div>
+
+          <div class="form-group">
+            <label for="confirm-password-input">Conferma nuova password</label>
+            <input type="password" id="confirm-password-input" required minlength="6" autocomplete="new-password" />
+          </div>
+
+          <div class="account-actions">
+            <button type="submit" id="btn-save-password" class="btn-primary">Aggiorna password</button>
+            <button type="button" id="btn-send-reset-email" class="btn-ghost">Invia email di reset</button>
+          </div>
+        </form>
+
+        <p id="account-feedback" class="account-feedback hidden"></p>
+      </div>
+    </section>
+
+    <!-- Pagina Dettaglio Luogo a Schermo Intero -->
     <div id="place-detail-page" class="detail-page hidden" role="dialog" aria-modal="true" aria-labelledby="detail-page-title">
       <div class="detail-page-header">
         <button type="button" id="btn-detail-back" class="btn-ghost detail-back-btn">← Indietro</button>
@@ -355,7 +495,10 @@
 
       <form id="detail-page-form" class="detail-page-body">
         <div class="form-group">
-          <label for="detail-date-input">Quando</label>
+          <div class="privacy-field-header">
+            <label for="detail-date-input">Periodo</label>
+            <button type="button" id="detail-date-lock-btn" class="lock-toggle-btn is-private"></button>
+          </div>
           <input type="text" id="detail-date-input" class="callout-input" placeholder="Es. Estate 2025 o 18/11/2026" />
         </div>
 
@@ -389,109 +532,6 @@
           <button type="button" id="btn-detail-copy-wishlist" class="callout-save">+ Nella mia Wishlist</button>
         </div>
       </form>
-    </div>
-
-    <!-- Modal Impostazioni Account, Privacy Profilo & Visibilità in Blocco -->
-    <div id="account-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h2 id="account-modal-title">Impostazioni</h2>
-          <button type="button" id="btn-close-account" class="icon-btn" aria-label="Chiudi impostazioni">✕</button>
-        </div>
-
-        <div class="account-section">
-          <span class="account-label">Foto profilo</span>
-          <div class="avatar-editor-row">
-            <div id="account-avatar-preview" class="avatar-preview">S</div>
-            <div class="avatar-editor-actions">
-              <label class="btn-ghost avatar-upload-btn">
-                Carica foto
-                <input type="file" id="avatar-file-input" accept="image/*" hidden />
-              </label>
-              <button type="button" id="btn-remove-avatar" class="link-btn danger-link hidden">Rimuovi foto</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="account-section">
-          <span class="account-label">Visibilità profilo</span>
-          <div class="privacy-switch-row">
-            <span id="account-privacy-status" class="privacy-status-text">Profilo Privato</span>
-            <label class="switch">
-              <input type="checkbox" id="account-public-toggle" />
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="account-section">
-          <span class="account-label">Visibilità contenuti in blocco</span>
-          <p class="account-hint">Applica a tutti i tuoi luoghi salvati, indipendentemente dalla visibilità del profilo.</p>
-
-          <div class="bulk-privacy-row">
-            <span class="bulk-privacy-label">Note</span>
-            <div class="bulk-privacy-btns">
-              <button type="button" id="btn-bulk-notes-public" class="bulk-pill-btn">Tutte pubbliche</button>
-              <button type="button" id="btn-bulk-notes-private" class="bulk-pill-btn">Tutte private</button>
-            </div>
-          </div>
-
-          <div class="bulk-privacy-row">
-            <span class="bulk-privacy-label">Quando</span>
-            <div class="bulk-privacy-btns">
-              <button type="button" id="btn-bulk-dates-public" class="bulk-pill-btn">Tutte pubbliche</button>
-              <button type="button" id="btn-bulk-dates-private" class="bulk-pill-btn">Tutte private</button>
-            </div>
-          </div>
-
-          <div class="bulk-privacy-row">
-            <span class="bulk-privacy-label">Foto</span>
-            <div class="bulk-privacy-btns">
-              <button type="button" id="btn-bulk-photos-public" class="bulk-pill-btn">Tutte pubbliche</button>
-              <button type="button" id="btn-bulk-photos-private" class="bulk-pill-btn">Tutte private</button>
-            </div>
-          </div>
-        </div>
-
-        <form id="account-username-form" class="account-section account-form">
-          <label for="account-username-input">Nome utente</label>
-          <div class="username-inline-row">
-            <input type="text" id="account-username-input" required placeholder="es. silvia.travels" autocomplete="username" />
-            <button type="submit" class="btn-ghost">Salva</button>
-          </div>
-        </form>
-
-        <div class="account-section">
-          <span class="account-label">Email account</span>
-          <p id="account-email-value" class="account-value"></p>
-        </div>
-
-        <form id="change-password-form" class="account-section account-form">
-          <span class="account-label">Cambia password</span>
-
-          <div class="form-group">
-            <label for="current-password-input">Password attuale</label>
-            <input type="password" id="current-password-input" required autocomplete="current-password" />
-          </div>
-
-          <div class="form-group">
-            <label for="new-password-input">Nuova password</label>
-            <input type="password" id="new-password-input" required minlength="6" autocomplete="new-password" />
-          </div>
-
-          <div class="form-group">
-            <label for="confirm-password-input">Conferma nuova password</label>
-            <input type="password" id="confirm-password-input" required minlength="6" autocomplete="new-password" />
-          </div>
-
-          <div class="account-actions">
-            <button type="submit" id="btn-save-password" class="btn-primary">Aggiorna password</button>
-            <button type="button" id="btn-send-reset-email" class="btn-ghost">Invia email di reset</button>
-          </div>
-        </form>
-
-        <p id="account-feedback" class="account-feedback hidden"></p>
-      </div>
     </div>
 
     <!-- Modal Ritaglio Foto Profilo -->
