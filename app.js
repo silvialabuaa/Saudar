@@ -240,11 +240,10 @@ const photoLightbox = document.getElementById("photo-lightbox");
 const lightboxImg = document.getElementById("lightbox-img");
 const btnCloseLightbox = document.getElementById("btn-close-lightbox");
 
-// Mappa Leaflet
+// Mappa Leaflet (OpenStreetMap senza API key)
 const map = L.map("map", { worldCopyJump: true }).setView([41.9, 12.5], 4);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-  attribution: "&copy; OpenStreetMap &copy; CARTO",
-  subdomains: "abcd",
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "&copy; OpenStreetMap contributors",
   maxZoom: 19
 }).addTo(map);
 
@@ -255,30 +254,29 @@ let countriesGeoData = null;
 // Stato Applicazione
 let isRegisterMode = false;
 let currentUser = null;
-let unsubscribePlaces = null;
 let unsubscribePosts = null;
 let unsubscribeUserProfile = null;
 let unsubscribeFriendships = null;
 let unsubscribeViewingUser = null;
-let unsubscribeViewingPlaces = null;
 let unsubscribeViewingPosts = null;
 let unsubscribeViewingFriendships = null;
 
 let isNewRegistrationPending = false;
 let onboardingAvatarData = "";
-let pendingCropTarget = null; // "onboarding" | "account"
+let pendingCropTarget = null;
 
 let myProfile = {
   username: "",
+  profileName: "",
   usernameLower: "",
   isPublic: false,
   bio: "",
   avatarData: "",
   top3: [],
   contentLocks: {
-    notesPrivate: true,
-    periodPrivate: true,
-    photosPrivate: true
+    notesPrivate: false,
+    periodPrivate: false,
+    photosPrivate: false
   }
 };
 
@@ -305,16 +303,14 @@ let toastTimeout = null;
 let mobileListExpanded = false;
 const expandedGroups = new Set();
 
-// Stato lucchetti form aggiunta luogo & composer
-let newPlaceLocks = { periodPrivate: true, notePrivate: true };
+let newPlaceLocks = { periodPrivate: false, notePrivate: false };
 let composerDraft = {
-  periodPrivate: true,
-  notePrivate: true,
-  photosPrivate: true,
+  periodPrivate: false,
+  notePrivate: false,
+  photosPrivate: false,
   photos: []
 };
 
-// Stato Cropper
 let cropImage = null;
 let cropZoom = 1;
 let cropOffsetX = 0;
@@ -322,6 +318,122 @@ let cropOffsetY = 0;
 let isDraggingCrop = false;
 let cropDragStartX = 0;
 let cropDragStartY = 0;
+
+function normalizePlaceItem(raw, fallbackIndex = 0) {
+  const p = raw || {};
+  const id = String(p.id || `place_${fallbackIndex}_${Date.now()}`);
+  const latNum = typeof p.lat === "number" ? p.lat : parseFloat(p.lat);
+  const lonNum = typeof p.lon === "number" ? p.lon : parseFloat(p.lon);
+
+  const datePrivate = p.privacy?.datePrivate !== undefined
+    ? Boolean(p.privacy.datePrivate)
+    : (p.datePublic !== undefined ? !Boolean(p.datePublic) : false);
+
+  const notePrivate = p.privacy?.notePrivate !== undefined
+    ? Boolean(p.privacy.notePrivate)
+    : (p.notesPublic !== undefined ? !Boolean(p.notesPublic) : false);
+
+  const photosPrivate = p.privacy?.photosPrivate !== undefined
+    ? Boolean(p.privacy.photosPrivate)
+    : (p.photosPublic !== undefined ? !Boolean(p.photosPublic) : false);
+
+  return {
+    ...p,
+    id,
+    name: p.name || "",
+    lat: Number.isNaN(latNum) ? undefined : latNum,
+    lon: Number.isNaN(lonNum) ? undefined : lonNum,
+    countryCode: (p.countryCode || "").toUpperCase(),
+    countryName: p.countryName || "",
+    status: p.status === "wishlist" ? "wishlist" : "visited",
+    type: p.type === "stato" ? "stato" : "comune",
+    date: p.date || "",
+    notes: p.notes || "",
+    photos: Array.isArray(p.photos) ? p.photos : [],
+    privacy: { datePrivate, notePrivate, photosPrivate },
+    createdAt: p.createdAt || Number(id) || 0
+  };
+}
+
+function normalizeTop3(rawTop3, placesList) {
+  if (!Array.isArray(rawTop3)) return [];
+  return rawTop3
+    .map((entry) => {
+      if (!entry) return null;
+      if (typeof entry === "string") {
+        const found = placesList.find((p) => String(p.id) === String(entry));
+        if (found) {
+          return { placeId: found.id, name: found.name, countryName: found.countryName || "" };
+        }
+        return { placeId: entry, name: entry, countryName: "" };
+      }
+      if (typeof entry === "object" && entry.name) {
+        return {
+          placeId: entry.placeId || entry.id || "",
+          name: entry.name,
+          countryName: entry.countryName || ""
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
+function extractProfileFromDoc(docSnap) {
+  const d = docSnap.data() || {};
+  const rawPlaces = Array.isArray(d.places) ? d.places : [];
+  const normalizedPlaces = rawPlaces.map((item, idx) => normalizePlaceItem(item, idx));
+  const avatar = d.avatarDataUrl || d.avatarData || "";
+
+  const profile = {
+    username: d.username || "",
+    profileName: d.profileName || "",
+    usernameLower: (d.username || "").toLowerCase(),
+    isPublic: Boolean(d.isPublic),
+    bio: d.bio || "",
+    avatarData: avatar,
+    top3: normalizeTop3(d.top3, normalizedPlaces),
+    rawTop3: Array.isArray(d.top3) ? d.top3 : [],
+    contentLocks: {
+      notesPrivate: d.contentLocks?.notesPrivate ?? false,
+      periodPrivate: d.contentLocks?.periodPrivate ?? false,
+      photosPrivate: d.contentLocks?.photosPrivate ?? false
+    }
+  };
+
+  return { profile, places: normalizedPlaces };
+}
+
+async function savePlacesArrayToFirestore(nextPlaces) {
+  if (!currentUser) return;
+  const cleanPlaces = nextPlaces.map((p) => ({
+    id: p.id,
+    name: p.name,
+    lat: typeof p.lat === "number" ? p.lat : 0,
+    lon: typeof p.lon === "number" ? p.lon : 0,
+    countryCode: p.countryCode || "",
+    countryName: p.countryName || "",
+    status: p.status === "wishlist" ? "wishlist" : "visited",
+    type: p.type === "stato" ? "stato" : "comune",
+    date: p.date || "",
+    notes: p.notes || "",
+    photos: Array.isArray(p.photos) ? p.photos : [],
+    datePublic: !Boolean(p.privacy?.datePrivate),
+    notesPublic: !Boolean(p.privacy?.notePrivate),
+    photosPublic: !Boolean(p.privacy?.photosPrivate),
+    privacy: {
+      datePrivate: Boolean(p.privacy?.datePrivate),
+      notePrivate: Boolean(p.privacy?.notePrivate),
+      photosPrivate: Boolean(p.privacy?.photosPrivate)
+    },
+    createdAt: p.createdAt || Date.now()
+  }));
+
+  await setDoc(doc(db, "users", currentUser.uid), {
+    places: cleanPlaces,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+}
 
 function isMobileViewport() {
   return window.innerWidth <= 768;
@@ -369,7 +481,7 @@ function clearAccountFeedback() {
 }
 
 function getUserInitial(username, email) {
-  const src = (username || email || "U").trim();
+  const src = (myProfile.profileName || username || email || "U").trim();
   return (src[0] || "U").toUpperCase();
 }
 
@@ -407,9 +519,9 @@ function syncAccountPageUI() {
   accountPrivacyStatus.textContent = myProfile.isPublic ? "Pubblico" : "Privato";
 
   const locks = myProfile.contentLocks || {
-    notesPrivate: true,
-    periodPrivate: true,
-    photosPrivate: true
+    notesPrivate: false,
+    periodPrivate: false,
+    photosPrivate: false
   };
   renderLockButton(btnLockNotes, locks.notesPrivate);
   renderLockButton(btnLockPeriod, locks.periodPrivate);
@@ -492,15 +604,17 @@ async function saveOnboarding({ skipOptional }) {
     isPublic,
     bio,
     avatarData,
-    top3: [],
-    contentLocks: {
-      notesPrivate: true,
-      periodPrivate: true,
-      photosPrivate: true
-    }
+    avatarDataUrl: avatarData,
+    updatedAt: new Date().toISOString()
   };
 
   await setDoc(doc(db, "users", currentUser.uid), updated, { merge: true });
+  await setDoc(doc(db, "usernames", username.toLowerCase()), {
+    uid: currentUser.uid,
+    username,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+
   myProfile = { ...myProfile, ...updated };
   isNewRegistrationPending = false;
   closeOnboardingModal();
@@ -607,7 +721,11 @@ btnConfirmCrop.addEventListener("click", async () => {
   } else if (target === "account" && currentUser) {
     myProfile.avatarData = dataUrl;
     syncAvatars();
-    await setDoc(doc(db, "users", currentUser.uid), { avatarData: dataUrl }, { merge: true });
+    await setDoc(doc(db, "users", currentUser.uid), {
+      avatarData: dataUrl,
+      avatarDataUrl: dataUrl,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
     showToast("Foto profilo aggiornata");
   }
 });
@@ -626,7 +744,11 @@ btnRemoveAvatar.addEventListener("click", async () => {
   if (!currentUser) return;
   myProfile.avatarData = "";
   syncAvatars();
-  await setDoc(doc(db, "users", currentUser.uid), { avatarData: "" }, { merge: true });
+  await setDoc(doc(db, "users", currentUser.uid), {
+    avatarData: "",
+    avatarDataUrl: "",
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
   showToast("Foto profilo rimossa");
 });
 
@@ -642,8 +764,15 @@ accountUsernameForm.addEventListener("submit", async (e) => {
   }
   await setDoc(doc(db, "users", currentUser.uid), {
     username,
-    usernameLower: username.toLowerCase()
+    usernameLower: username.toLowerCase(),
+    updatedAt: new Date().toISOString()
   }, { merge: true });
+  await setDoc(doc(db, "usernames", username.toLowerCase()), {
+    uid: currentUser.uid,
+    username,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+
   myProfile.username = username;
   myProfile.usernameLower = username.toLowerCase();
   syncAvatars();
@@ -657,7 +786,10 @@ accountPublicToggle.addEventListener("change", async () => {
   const isPublic = Boolean(accountPublicToggle.checked);
   accountPrivacyStatus.textContent = isPublic ? "Pubblico" : "Privato";
   myProfile.isPublic = isPublic;
-  await setDoc(doc(db, "users", currentUser.uid), { isPublic }, { merge: true });
+  await setDoc(doc(db, "users", currentUser.uid), {
+    isPublic,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
   renderProfilePage();
   showToast(isPublic ? "Profilo impostato come Pubblico" : "Profilo impostato come Privato");
 });
@@ -666,15 +798,18 @@ async function toggleContentLock(key, btnEl) {
   if (!currentUser) return;
   clearAccountFeedback();
   const currentLocks = myProfile.contentLocks || {
-    notesPrivate: true,
-    periodPrivate: true,
-    photosPrivate: true
+    notesPrivate: false,
+    periodPrivate: false,
+    photosPrivate: false
   };
   const nextVal = !currentLocks[key];
   const nextLocks = { ...currentLocks, [key]: nextVal };
   myProfile.contentLocks = nextLocks;
   renderLockButton(btnEl, nextVal);
-  await setDoc(doc(db, "users", currentUser.uid), { contentLocks: nextLocks }, { merge: true });
+  await setDoc(doc(db, "users", currentUser.uid), {
+    contentLocks: nextLocks,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
   showToast(nextVal ? "Impostato su Privato" : "Impostato su Pubblico");
 }
 
@@ -795,7 +930,6 @@ async function handleLogout() {
   closeMenus();
   accountPage.classList.add("hidden");
   exitFriendMode(false);
-  if (unsubscribePlaces) unsubscribePlaces();
   if (unsubscribePosts) unsubscribePosts();
   if (unsubscribeUserProfile) unsubscribeUserProfile();
   if (unsubscribeFriendships) unsubscribeFriendships();
@@ -807,7 +941,6 @@ btnLogoutDesktop.addEventListener("click", handleLogout);
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
-  if (unsubscribePlaces) { unsubscribePlaces(); unsubscribePlaces = null; }
   if (unsubscribePosts) { unsubscribePosts(); unsubscribePosts = null; }
   if (unsubscribeUserProfile) { unsubscribeUserProfile(); unsubscribeUserProfile = null; }
   if (unsubscribeFriendships) { unsubscribeFriendships(); unsubscribeFriendships = null; }
@@ -833,37 +966,24 @@ onAuthStateChanged(auth, async (user) => {
         isPublic: false,
         bio: "",
         avatarData: "",
+        avatarDataUrl: "",
+        places: [],
         top3: [],
-        contentLocks: {
-          notesPrivate: true,
-          periodPrivate: true,
-          photosPrivate: true
-        }
+        updatedAt: new Date().toISOString()
       });
     }
   } catch {
-    // Continua anche se il documento verrà sincronizzato da onSnapshot
+    // Sincronizzato tramite onSnapshot
   }
 
   unsubscribeUserProfile = onSnapshot(userRef, (docSnap) => {
     if (!docSnap.exists()) return;
-    const d = docSnap.data();
-    myProfile = {
-      username: d.username || "",
-      usernameLower: (d.username || "").toLowerCase(),
-      isPublic: Boolean(d.isPublic),
-      bio: d.bio || "",
-      avatarData: d.avatarData || "",
-      top3: Array.isArray(d.top3) ? d.top3 : [],
-      contentLocks: {
-        notesPrivate: d.contentLocks?.notesPrivate !== false,
-        periodPrivate: d.contentLocks?.periodPrivate !== false,
-        photosPrivate: d.contentLocks?.photosPrivate !== false
-      }
-    };
+    const { profile, places: loadedPlaces } = extractProfileFromDoc(docSnap);
+    myProfile = { ...myProfile, ...profile };
+    places = loadedPlaces;
     syncAvatars();
     syncAccountPageUI();
-    renderProfilePage();
+    refreshAll();
   });
 
   unsubscribeFriendships = onSnapshot(collection(db, "friendships"), (snap) => {
@@ -897,11 +1017,6 @@ onAuthStateChanged(auth, async (user) => {
   }
 
   setView("profile");
-
-  unsubscribePlaces = onSnapshot(collection(db, "users", user.uid, "places"), (snapshot) => {
-    places = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-    refreshAll();
-  });
 
   unsubscribePosts = onSnapshot(collection(db, "users", user.uid, "posts"), (snapshot) => {
     posts = snapshot.docs
@@ -965,7 +1080,6 @@ btnAccountMobile.addEventListener("click", openAccountPage);
 btnAccountDesktop.addEventListener("click", openAccountPage);
 btnCloseAccountPage.addEventListener("click", closeAccountPage);
 
-// Le icone in alto portano sempre sul proprio profilo / proprie sezioni
 desktopAvatarBtn.addEventListener("click", () => {
   exitFriendMode(false);
   setView("profile");
@@ -1036,7 +1150,7 @@ tabButtons.forEach((btn) => {
 // --- Composer (+) Recensioni / Note e Foto ---
 btnOpenPostModal?.addEventListener("click", () => {
   if (!currentUser) return;
-  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
+  const locks = myProfile.contentLocks || { notesPrivate: false, periodPrivate: false, photosPrivate: false };
   composerDraft = {
     periodPrivate: Boolean(locks.periodPrivate),
     notePrivate: Boolean(locks.notesPrivate),
@@ -1201,11 +1315,11 @@ async function renderExploreResults(term) {
   const allUsers = [];
   snap.forEach((d) => {
     if (d.id !== currentUser.uid) {
-      allUsers.push({ id: d.id, ...d.data() });
+      const { profile, places: uPlaces } = extractProfileFromDoc(d);
+      allUsers.push({ id: d.id, ...profile, places: uPlaces });
     }
   });
 
-  // Richieste in entrata
   const incomingList = allUsers.filter((u) => incomingRequestsIds.has(u.id));
   if (incomingList.length > 0) {
     friendRequestsSection.classList.remove("hidden");
@@ -1290,7 +1404,6 @@ async function renderExploreResults(term) {
     left.appendChild(meta);
     row.appendChild(left);
 
-    // Cliccando sulla riga si apre direttamente il profilo senza scritta "vedi profilo"
     row.addEventListener("click", () => enterFriendMode(u.id, u));
     exploreResultsList.appendChild(row);
   });
@@ -1300,7 +1413,7 @@ function enterFriendMode(targetUid, initialProfileData = null) {
   exitFriendMode(false);
   viewingUserId = targetUid;
   viewingProfile = initialProfileData || { username: "utente", isPublic: false, bio: "", avatarData: "", top3: [] };
-  viewingPlaces = [];
+  viewingPlaces = Array.isArray(initialProfileData?.places) ? initialProfileData.places : [];
   viewingPosts = [];
   viewingFriendsCount = 0;
 
@@ -1310,14 +1423,12 @@ function enterFriendMode(targetUid, initialProfileData = null) {
 
   unsubscribeViewingUser = onSnapshot(doc(db, "users", targetUid), (snap) => {
     if (!snap.exists()) return;
-    viewingProfile = { id: snap.id, ...snap.data() };
+    const { profile, places: uPlaces } = extractProfileFromDoc(snap);
+    viewingProfile = { id: snap.id, ...profile };
+    viewingPlaces = uPlaces;
     renderAvatarElement(friendBannerAvatar, viewingProfile.avatarData, getUserInitial(viewingProfile.username, ""));
     friendBannerLabel.textContent = `@${viewingProfile.username || "utente"}`;
-    renderProfilePage();
-  });
 
-  unsubscribeViewingPlaces = onSnapshot(collection(db, "users", targetUid, "places"), (snap) => {
-    viewingPlaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (currentView === "cities" || currentView === "countries" || currentView === "wishlist") {
       if (!canViewOtherUserMaps()) {
         setView("profile", { preserveFriend: true });
@@ -1353,7 +1464,6 @@ function enterFriendMode(targetUid, initialProfileData = null) {
 
 function exitFriendMode(goToMyProfile = true) {
   if (unsubscribeViewingUser) { unsubscribeViewingUser(); unsubscribeViewingUser = null; }
-  if (unsubscribeViewingPlaces) { unsubscribeViewingPlaces(); unsubscribeViewingPlaces = null; }
   if (unsubscribeViewingPosts) { unsubscribeViewingPosts(); unsubscribeViewingPosts = null; }
   if (unsubscribeViewingFriendships) { unsubscribeViewingFriendships(); unsubscribeViewingFriendships = null; }
 
@@ -1432,8 +1542,7 @@ function renderProfilePage() {
     }
   }
 
-  // Top 3 sempre visibile
-  const top3 = Array.isArray(prof.top3) ? prof.top3 : [];
+  const top3 = normalizeTop3(prof.rawTop3 || prof.top3, list);
   profileTop3List.innerHTML = "";
   for (let i = 0; i < 3; i++) {
     const item = document.createElement("div");
@@ -1453,7 +1562,6 @@ function renderProfilePage() {
     profileTop3List.appendChild(item);
   }
 
-  // Barra delle 3 mappe per profilo altrui o avviso se privato e non amico
   if (other) {
     profileOtherMapsBar.classList.toggle("hidden", !mapsAllowed);
     profileMapsLockedNotice.classList.toggle("hidden", mapsAllowed);
@@ -1462,38 +1570,35 @@ function renderProfilePage() {
     profileMapsLockedNotice.classList.add("hidden");
   }
 
-  renderProfileFeed(feedItems, other, mapsAllowed);
+  renderProfileFeed(feedItems, list, other, mapsAllowed);
 }
 
-function renderProfileFeed(feedItems, other, mapsAllowed) {
+function renderProfileFeed(feedItems, list, other, mapsAllowed) {
   profileFeedList.innerHTML = "";
+  const combined = [];
 
-  // Costruiamo voci feed unendo post dedicati e luoghi con nota/foto
-  const combined = [...feedItems];
-  places.forEach((p) => {
-    if (other && !mapsAllowed) return;
-    if (p.notes || (Array.isArray(p.photos) && p.photos.length > 0)) {
-      combined.push({
-        id: `place_${p.id}`,
-        placeId: p.id,
-        placeName: p.name,
-        countryName: p.countryName || "",
-        period: p.date || "",
-        note: p.notes || "",
-        photos: Array.isArray(p.photos) ? p.photos : [],
-        privacy: p.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true },
-        createdAt: p.createdAt || 0,
-        fromPlace: true
-      });
-    }
-  });
-
-  if (other) {
-    // Se si visita un altro utente, usiamo solo i suoi post/luoghi caricati
-    combined.length = 0;
-    viewingPosts.forEach((post) => combined.push(post));
+  if (!other) {
+    feedItems.forEach((post) => combined.push(post));
+    places.forEach((p) => {
+      if (p.notes || (Array.isArray(p.photos) && p.photos.length > 0)) {
+        combined.push({
+          id: `place_${p.id}`,
+          placeId: p.id,
+          placeName: p.name,
+          countryName: p.countryName || "",
+          period: p.date || "",
+          note: p.notes || "",
+          photos: Array.isArray(p.photos) ? p.photos : [],
+          privacy: p.privacy || { periodPrivate: false, notePrivate: false, photosPrivate: false },
+          createdAt: p.createdAt || 0,
+          fromPlace: true
+        });
+      }
+    });
+  } else {
+    feedItems.forEach((post) => combined.push(post));
     if (mapsAllowed) {
-      viewingPlaces.forEach((p) => {
+      list.forEach((p) => {
         if (p.notes || (Array.isArray(p.photos) && p.photos.length > 0)) {
           combined.push({
             id: `place_${p.id}`,
@@ -1503,7 +1608,7 @@ function renderProfileFeed(feedItems, other, mapsAllowed) {
             period: p.date || "",
             note: p.notes || "",
             photos: Array.isArray(p.photos) ? p.photos : [],
-            privacy: p.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true },
+            privacy: p.privacy || { periodPrivate: false, notePrivate: false, photosPrivate: false },
             createdAt: p.createdAt || 0,
             fromPlace: true
           });
@@ -1524,7 +1629,7 @@ function renderProfileFeed(feedItems, other, mapsAllowed) {
   }
 
   combined.forEach((entry) => {
-    const priv = entry.privacy || { periodPrivate: true, notePrivate: true, photosPrivate: true };
+    const priv = entry.privacy || { periodPrivate: false, notePrivate: false, photosPrivate: false };
     const showPeriod = entry.period && (!other || !priv.periodPrivate);
     const showNote = entry.note && (!other || !priv.notePrivate);
     const showPhotos = Array.isArray(entry.photos) && entry.photos.length > 0 && (!other || !priv.photosPrivate);
@@ -1574,7 +1679,6 @@ function renderProfileFeed(feedItems, other, mapsAllowed) {
       card.appendChild(grid);
     }
 
-    // Lucchetti modificabili anche post-pubblicazione per il proprietario
     if (!other && currentUser) {
       const controls = document.createElement("div");
       controls.className = "feed-entry-controls";
@@ -1583,7 +1687,8 @@ function renderProfileFeed(feedItems, other, mapsAllowed) {
         const nextVal = !currentVal;
         const nextPriv = { ...priv, [fieldKey]: nextVal };
         if (entry.fromPlace && entry.placeId) {
-          await setDoc(doc(db, "users", currentUser.uid, "places", entry.placeId), { privacy: nextPriv }, { merge: true });
+          const updatedPlaces = places.map((pl) => pl.id === entry.placeId ? { ...pl, privacy: nextPriv } : pl);
+          await savePlacesArrayToFirestore(updatedPlaces);
         } else {
           await setDoc(doc(db, "users", currentUser.uid, "posts", entry.id), { privacy: nextPriv }, { merge: true });
         }
@@ -1643,7 +1748,7 @@ profileBioForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!currentUser) return;
   const bio = profileBioInput.value.trim();
-  await setDoc(doc(db, "users", currentUser.uid), { bio }, { merge: true });
+  await setDoc(doc(db, "users", currentUser.uid), { bio, updatedAt: new Date().toISOString() }, { merge: true });
   myProfile.bio = bio;
   profileBioForm.classList.add("hidden");
   profileBioDisplay.classList.remove("hidden");
@@ -1654,6 +1759,7 @@ profileBioForm.addEventListener("submit", async (e) => {
 
 btnEditTop3.addEventListener("click", () => {
   const candidates = places.filter((p) => p.status !== "wishlist");
+  const currentTop = normalizeTop3(myProfile.rawTop3 || myProfile.top3, places);
   const slots = [top3Slot1, top3Slot2, top3Slot3];
   slots.forEach((sel, idx) => {
     sel.innerHTML = `<option value="">— Seleziona luogo —</option>`;
@@ -1661,7 +1767,7 @@ btnEditTop3.addEventListener("click", () => {
       const opt = document.createElement("option");
       opt.value = p.id;
       opt.textContent = p.countryName ? `${p.name} (${p.countryName})` : p.name;
-      if (myProfile.top3?.[idx]?.placeId === p.id) opt.selected = true;
+      if (currentTop[idx]?.placeId === p.id) opt.selected = true;
       sel.appendChild(opt);
     });
   });
@@ -1679,15 +1785,13 @@ btnCancelTop3.addEventListener("click", () => {
 profileTop3Form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!currentUser) return;
-  const chosenIds = [top3Slot1.value, top3Slot2.value, top3Slot3.value];
-  const top3 = chosenIds.map((id) => {
-    const found = places.find((p) => p.id === id);
-    if (!found) return null;
-    return { placeId: found.id, name: found.name, countryName: found.countryName || "" };
-  }).filter(Boolean);
-
-  await setDoc(doc(db, "users", currentUser.uid), { top3 }, { merge: true });
-  myProfile.top3 = top3;
+  const chosenIds = [top3Slot1.value, top3Slot2.value, top3Slot3.value].filter(Boolean);
+  await setDoc(doc(db, "users", currentUser.uid), {
+    top3: chosenIds,
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+  myProfile.rawTop3 = chosenIds;
+  myProfile.top3 = normalizeTop3(chosenIds, places);
   profileTop3Form.classList.add("hidden");
   profileTop3List.classList.remove("hidden");
   btnEditTop3.classList.remove("hidden");
@@ -1781,7 +1885,7 @@ function selectSearchResult(res) {
     setView("cities");
   }
 
-  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
+  const locks = myProfile.contentLocks || { notesPrivate: false, periodPrivate: false, photosPrivate: false };
   newPlaceLocks = {
     periodPrivate: Boolean(locks.periodPrivate),
     notePrivate: Boolean(locks.notesPrivate)
@@ -1816,11 +1920,12 @@ placeForm?.addEventListener("submit", async (e) => {
   const lon = parseFloat(placeLonInput.value);
   if (!name || Number.isNaN(lat) || Number.isNaN(lon)) return;
 
-  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
+  const locks = myProfile.contentLocks || { notesPrivate: false, periodPrivate: false, photosPrivate: false };
   const status = placeStatusInput.value;
   const type = placeTypeInput.value;
 
-  const docData = {
+  const newItem = normalizePlaceItem({
+    id: String(Date.now()),
     name,
     lat,
     lon,
@@ -1837,10 +1942,10 @@ placeForm?.addEventListener("submit", async (e) => {
       photosPrivate: Boolean(locks.photosPrivate)
     },
     createdAt: Date.now()
-  };
+  });
 
-  const newRef = doc(collection(db, "users", currentUser.uid, "places"));
-  await setDoc(newRef, docData);
+  const nextPlaces = [...places, newItem];
+  await savePlacesArrayToFirestore(nextPlaces);
   placeForm.classList.add("hidden");
   searchInput.value = "";
   mobileSearchInput.value = "";
@@ -2039,6 +2144,7 @@ function renderSidebarList() {
         del.type = "button";
         del.className = "delete-btn";
         del.textContent = "✕";
+        del.title = "Elimina";
         del.addEventListener("click", (e) => {
           e.stopPropagation();
           deletePlaceById(p.id);
@@ -2057,7 +2163,8 @@ function renderSidebarList() {
 
 async function deletePlaceById(id) {
   if (!currentUser || isViewingOtherUser()) return;
-  await deleteDoc(doc(db, "users", currentUser.uid, "places", id));
+  const nextPlaces = places.filter((p) => p.id !== id);
+  await savePlacesArrayToFirestore(nextPlaces);
   if (activeCalloutPlaceId === id) clearSelection();
   showToast("Luogo eliminato");
 }
@@ -2113,7 +2220,7 @@ const ISO2_TO_ISO3 = {
   NO: "NOR", FI: "FIN", DK: "DNK", IE: "IRL", PL: "POL", CZ: "CZE", SK: "SVK",
   HU: "HUN", RO: "ROU", BG: "BGR", HR: "HRV", SI: "SVN", RS: "SRB", BA: "BIH",
   ME: "MNE", MK: "MKD", AL: "ALB", EE: "EST", LV: "LVA", LT: "LTU", UA: "UKR",
-  BY: "BLR", MD: "MDA", IS: "ISL", MT: "MLT", CY: "CYP",
+  BY: "BLR", MD: "MDA", IS: "ISL", MT: "MLT", CY: "CYP", VA: "VAT", MC: "MCO",
   US: "USA", CA: "CAN", MX: "MEX", BR: "BRA", AR: "ARG", CL: "CHL", CO: "COL",
   PE: "PER", VE: "VEN", UY: "URY", PY: "PRY", BO: "BOL", EC: "ECU", CU: "CUB",
   DO: "DOM", JM: "JAM", CR: "CRI", PA: "PAN",
@@ -2532,23 +2639,28 @@ btnDetailCopyWishlist.addEventListener("click", async () => {
 
 async function persistPlaceChanges(draft) {
   if (!currentUser || !draft?.id) return;
-  await setDoc(doc(db, "users", currentUser.uid, "places", draft.id), {
-    date: draft.date || "",
-    notes: draft.notes || "",
-    photos: Array.isArray(draft.photos) ? draft.photos : [],
-    privacy: {
-      datePrivate: Boolean(draft.privacy?.datePrivate),
-      notePrivate: Boolean(draft.privacy?.notePrivate),
-      photosPrivate: Boolean(draft.privacy?.photosPrivate)
-    }
-  }, { merge: true });
+  const nextPlaces = places.map((pl) => {
+    if (pl.id !== draft.id) return pl;
+    return {
+      ...pl,
+      date: draft.date || "",
+      notes: draft.notes || "",
+      photos: Array.isArray(draft.photos) ? draft.photos : [],
+      privacy: {
+        datePrivate: Boolean(draft.privacy?.datePrivate),
+        notePrivate: Boolean(draft.privacy?.notePrivate),
+        photosPrivate: Boolean(draft.privacy?.photosPrivate)
+      }
+    };
+  });
+  await savePlacesArrayToFirestore(nextPlaces);
 }
 
 async function copyPlaceToMyAccount(sourcePlace, targetStatus) {
   if (!currentUser) return;
-  const locks = myProfile.contentLocks || { notesPrivate: true, periodPrivate: true, photosPrivate: true };
-  const newRef = doc(collection(db, "users", currentUser.uid, "places"));
-  await setDoc(newRef, {
+  const locks = myProfile.contentLocks || { notesPrivate: false, periodPrivate: false, photosPrivate: false };
+  const newItem = normalizePlaceItem({
+    id: String(Date.now()),
     name: sourcePlace.name,
     lat: sourcePlace.lat,
     lon: sourcePlace.lon,
@@ -2566,6 +2678,7 @@ async function copyPlaceToMyAccount(sourcePlace, targetStatus) {
     },
     createdAt: Date.now()
   });
+  await savePlacesArrayToFirestore([...places, newItem]);
   showToast(targetStatus === "wishlist" ? `Aggiunto alla Wishlist: ${sourcePlace.name}` : `Aggiunto ai Visitati: ${sourcePlace.name}`);
 }
 
@@ -2640,24 +2753,10 @@ async function importPlacesJsonFile(file) {
     const text = await file.text();
     const parsed = JSON.parse(text);
     const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.places) ? parsed.places : []);
-    for (const item of arr) {
-      if (!item || !item.name) continue;
-      const newRef = doc(collection(db, "users", currentUser.uid, "places"));
-      await setDoc(newRef, {
-        name: item.name,
-        lat: Number(item.lat) || 0,
-        lon: Number(item.lon) || 0,
-        countryCode: item.countryCode || "",
-        countryName: item.countryName || "",
-        status: item.status === "wishlist" ? "wishlist" : "visited",
-        type: item.type === "stato" ? "stato" : "comune",
-        date: item.date || "",
-        notes: item.notes || "",
-        photos: Array.isArray(item.photos) ? item.photos : [],
-        privacy: item.privacy || { datePrivate: true, notePrivate: true, photosPrivate: true },
-        createdAt: item.createdAt || Date.now()
-      });
-    }
+    const imported = arr
+      .filter((item) => item && item.name)
+      .map((item, idx) => normalizePlaceItem(item, idx));
+    await savePlacesArrayToFirestore([...places, ...imported]);
     showToast("Importazione JSON completata");
   } catch {
     showToast("File JSON non valido");
