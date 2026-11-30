@@ -98,7 +98,6 @@ async function reserveUniqueUsername(preferredRaw, uid, email) {
     return root;
   }
 
-  // Deterministic numeric suffix derived from email/uid
   let hash = 0;
   const seed = `${email || ''}|${uid || ''}`;
   for (let i = 0; i < seed.length; i++) {
@@ -280,7 +279,7 @@ async function handleLogout() {
 document.getElementById('btn-logout-desktop').addEventListener('click', handleLogout);
 document.getElementById('btn-logout-mobile').addEventListener('click', handleLogout);
 
-// Account Modal, Privacy Switch & Interactive Avatar Cropper
+// Account Modal, Privacy Switch, Bulk Visibility & Interactive Avatar Cropper
 const accountModal = document.getElementById('account-modal');
 const accountPublicToggle = document.getElementById('account-public-toggle');
 const accountPrivacyStatus = document.getElementById('account-privacy-status');
@@ -301,6 +300,36 @@ const mobileAvatarBtn = document.getElementById('mobile-avatar-btn');
 const accountAvatarPreview = document.getElementById('account-avatar-preview');
 const avatarFileInput = document.getElementById('avatar-file-input');
 const btnRemoveAvatar = document.getElementById('btn-remove-avatar');
+
+const btnBulkNotesPublic = document.getElementById('btn-bulk-notes-public');
+const btnBulkNotesPrivate = document.getElementById('btn-bulk-notes-private');
+const btnBulkDatesPublic = document.getElementById('btn-bulk-dates-public');
+const btnBulkDatesPrivate = document.getElementById('btn-bulk-dates-private');
+const btnBulkPhotosPublic = document.getElementById('btn-bulk-photos-public');
+const btnBulkPhotosPrivate = document.getElementById('btn-bulk-photos-private');
+
+async function setBulkFieldVisibility(fieldKey, makePublic) {
+  if (!currentUser) return;
+  places = places.map(p => ({ ...p, [fieldKey]: makePublic }));
+  await syncUserCloudData();
+
+  const labelMap = {
+    notesPublic: 'Note',
+    datePublic: 'Quando',
+    photosPublic: 'Foto'
+  };
+  const label = labelMap[fieldKey] || 'Contenuti';
+  const stateLabel = makePublic ? 'pubblici' : 'privati';
+  setAccountFeedback(`${label} impostate come ${stateLabel} su tutti i luoghi.`, false);
+  showToast(`${label} ${stateLabel} su tutti i luoghi`);
+}
+
+if (btnBulkNotesPublic) btnBulkNotesPublic.addEventListener('click', () => setBulkFieldVisibility('notesPublic', true));
+if (btnBulkNotesPrivate) btnBulkNotesPrivate.addEventListener('click', () => setBulkFieldVisibility('notesPublic', false));
+if (btnBulkDatesPublic) btnBulkDatesPublic.addEventListener('click', () => setBulkFieldVisibility('datePublic', true));
+if (btnBulkDatesPrivate) btnBulkDatesPrivate.addEventListener('click', () => setBulkFieldVisibility('datePublic', false));
+if (btnBulkPhotosPublic) btnBulkPhotosPublic.addEventListener('click', () => setBulkFieldVisibility('photosPublic', true));
+if (btnBulkPhotosPrivate) btnBulkPhotosPrivate.addEventListener('click', () => setBulkFieldVisibility('photosPublic', false));
 
 function getAvatarInitial(nameStr = '', emailStr = '') {
   if (nameStr) return nameStr.charAt(0).toUpperCase();
@@ -697,6 +726,7 @@ if (photoLightbox) {
 // Mobile Drawer
 const mobileDrawer = document.getElementById('mobile-drawer');
 const btnMenuToggle = document.getElementById('btn-menu-toggle');
+const btnExploreDrawerToggle = document.getElementById('btn-explore-drawer-toggle');
 
 function closeMobileDrawer() {
   if (!mobileDrawer) return;
@@ -704,20 +734,29 @@ function closeMobileDrawer() {
   if (btnMenuToggle) {
     btnMenuToggle.setAttribute('aria-expanded', 'false');
   }
+  if (btnExploreDrawerToggle) {
+    btnExploreDrawerToggle.setAttribute('aria-expanded', 'false');
+  }
 }
 
-function toggleMobileDrawer() {
+function toggleMobileDrawer(sourceBtn = null) {
   if (!mobileDrawer) return;
   const willOpen = mobileDrawer.classList.contains('hidden');
   if (willOpen) {
     mobileDrawer.classList.remove('hidden');
-    btnMenuToggle.setAttribute('aria-expanded', 'true');
+    if (sourceBtn) sourceBtn.setAttribute('aria-expanded', 'true');
+    if (btnMenuToggle) btnMenuToggle.setAttribute('aria-expanded', 'true');
   } else {
     closeMobileDrawer();
   }
 }
 
-btnMenuToggle.addEventListener('click', toggleMobileDrawer);
+if (btnMenuToggle) {
+  btnMenuToggle.addEventListener('click', () => toggleMobileDrawer(btnMenuToggle));
+}
+if (btnExploreDrawerToggle) {
+  btnExploreDrawerToggle.addEventListener('click', () => toggleMobileDrawer(btnExploreDrawerToggle));
+}
 mobileDrawer.addEventListener('click', (e) => {
   if (e.target === mobileDrawer) closeMobileDrawer();
 });
@@ -1074,7 +1113,6 @@ onAuthStateChanged(auth, async (user) => {
   if (user) {
     userUsername = sanitizeUsername(user.displayName || '') || deriveBaseUsernameFromEmail(user.email || '');
     authScreen.classList.add('hidden');
-    // Always open directly on the user's own Profile view
     currentView = 'profile';
     syncNavButtonsState();
     renderProfileAvatars();
@@ -1094,7 +1132,7 @@ onAuthStateChanged(auth, async (user) => {
   }
 });
 
-// Marker Icons (Standard Own vs Friend Gray with Colored Outline)
+// Marker Icons
 const VIEW_PALETTE = {
   cities: { main: '#e11d8a', text: '#db2777', groupClass: 'theme-cities' },
   countries: { main: '#f97316', text: '#ea580c', groupClass: 'theme-countries' },
@@ -1125,7 +1163,6 @@ const wishlistStateIcon = makeCirclePin('#047857', '#ffffff', 12);
 const selectedWishlistIcon = makeCirclePin('#059669', '#ffffff', 18, 'rgba(16,185,129,0.35)');
 const selectedWishlistStateIcon = makeCirclePin('#064e3b', '#ffffff', 18, 'rgba(4,120,87,0.38)');
 
-// Friend pins: gray center with colored outline matching page theme
 const friendVisitedIcon = makeCirclePin('#a1a1aa', '#e11d8a', 13);
 const friendSelectedVisitedIcon = makeCirclePin('#71717a', '#e11d8a', 18, 'rgba(225,29,138,0.32)');
 const friendWishlistIcon = makeCirclePin('#a1a1aa', '#10b981', 13);
@@ -1428,6 +1465,7 @@ map.on('click', async (e) => {
     type: 'comune',
     levelLabel: '',
     date: '',
+    datePublic: false,
     notes: '',
     notesPublic: false,
     photos: [],
@@ -1467,6 +1505,7 @@ map.on('click', async (e) => {
       type: extracted.type,
       levelLabel: extracted.levelLabel,
       date: '',
+      datePublic: false,
       notes: '',
       notesPublic: false,
       photos: [],
@@ -1557,6 +1596,7 @@ async function copyFriendPlaceToOwn(friendPlace, targetStatus) {
     status: targetStatus,
     type: friendPlace.type || 'comune',
     date: '',
+    datePublic: false,
     notes: '',
     notesPublic: false,
     photos: [],
@@ -1577,6 +1617,7 @@ const detailPageOverlay = document.getElementById('place-detail-page');
 const detailPageTitle = document.getElementById('detail-page-title');
 const detailPageSubtitle = document.getElementById('detail-page-subtitle');
 const detailDateInput = document.getElementById('detail-date-input');
+const detailDateLockBtn = document.getElementById('detail-date-lock-btn');
 const detailNoteInput = document.getElementById('detail-note-input');
 const detailNoteLockBtn = document.getElementById('detail-note-lock-btn');
 const detailPhotosLockBtn = document.getElementById('detail-photos-lock-btn');
@@ -1589,6 +1630,7 @@ const detailFriendActions = document.getElementById('detail-friend-actions');
 const btnDetailCopyVisited = document.getElementById('btn-detail-copy-visited');
 const btnDetailCopyWishlist = document.getElementById('btn-detail-copy-wishlist');
 
+let detailDraftDatePublic = false;
 let detailDraftNotesPublic = false;
 let detailDraftPhotosPublic = false;
 let detailDraftPhotos = [];
@@ -1621,6 +1663,12 @@ function renderDetailPhotosGrid(isReadOnly = false) {
 }
 
 function syncDetailLockButtons(isReadOnly = false) {
+  if (detailDateLockBtn) {
+    detailDateLockBtn.classList.toggle('hidden', isReadOnly);
+    detailDateLockBtn.className = `lock-toggle-btn ${detailDraftDatePublic ? 'is-public' : 'is-private'}`;
+    detailDateLockBtn.innerHTML = getLockButtonHtml(detailDraftDatePublic);
+  }
+
   detailNoteLockBtn.classList.toggle('hidden', isReadOnly);
   detailPhotosLockBtn.classList.toggle('hidden', isReadOnly);
   detailPhotoUploadLabel.classList.toggle('hidden', isReadOnly);
@@ -1630,6 +1678,14 @@ function syncDetailLockButtons(isReadOnly = false) {
 
   detailPhotosLockBtn.className = `lock-toggle-btn ${detailDraftPhotosPublic ? 'is-public' : 'is-private'}`;
   detailPhotosLockBtn.innerHTML = getLockButtonHtml(detailDraftPhotosPublic);
+}
+
+if (detailDateLockBtn) {
+  detailDateLockBtn.addEventListener('click', () => {
+    detailDraftDatePublic = !detailDraftDatePublic;
+    syncDetailLockButtons(false);
+    showToast(detailDraftDatePublic ? 'Quando reso pubblico' : 'Quando reso privato');
+  });
 }
 
 if (detailNoteLockBtn) {
@@ -1682,10 +1738,10 @@ function openDetailPage() {
       ? `${flagHtml}<span>${place.countryName}</span>`
       : '';
 
-    detailDateInput.value = place.date || '';
-    detailDateInput.readOnly = isFriend;
-
     if (isFriend) {
+      detailDateInput.value = place.datePublic ? (place.date || '') : '';
+      detailDateInput.placeholder = place.datePublic ? '' : 'Quando privato';
+      detailDateInput.readOnly = true;
       detailNoteInput.value = place.notesPublic ? (place.notes || 'Nessuna nota') : 'Nota privata';
       detailNoteInput.readOnly = true;
       detailDraftPhotos = place.photosPublic && Array.isArray(place.photos) ? [...place.photos] : [];
@@ -1694,8 +1750,12 @@ function openDetailPage() {
       btnDetailCopyVisited.onclick = () => copyFriendPlaceToOwn(place, 'visited');
       btnDetailCopyWishlist.onclick = () => copyFriendPlaceToOwn(place, 'wishlist');
     } else {
+      detailDateInput.value = place.date || '';
+      detailDateInput.placeholder = 'Es. Estate 2025 o 18/11/2026';
+      detailDateInput.readOnly = false;
       detailNoteInput.value = place.notes || '';
       detailNoteInput.readOnly = false;
+      detailDraftDatePublic = Boolean(place.datePublic);
       detailDraftNotesPublic = Boolean(place.notesPublic);
       detailDraftPhotosPublic = Boolean(place.photosPublic);
       detailDraftPhotos = Array.isArray(place.photos) ? [...place.photos] : [];
@@ -1722,9 +1782,11 @@ function openDetailPage() {
       ${pendingMapClickPlace.countryName ? `${flagHtml}<span>${pendingMapClickPlace.countryName}</span>` : ''}
     `;
     detailDateInput.value = pendingMapClickPlace.date || '';
+    detailDateInput.placeholder = 'Es. Estate 2025 o 18/11/2026';
     detailDateInput.readOnly = false;
     detailNoteInput.value = pendingMapClickPlace.notes || '';
     detailNoteInput.readOnly = false;
+    detailDraftDatePublic = Boolean(pendingMapClickPlace.datePublic);
     detailDraftNotesPublic = Boolean(pendingMapClickPlace.notesPublic);
     detailDraftPhotosPublic = Boolean(pendingMapClickPlace.photosPublic);
     detailDraftPhotos = Array.isArray(pendingMapClickPlace.photos) ? [...pendingMapClickPlace.photos] : [];
@@ -1759,6 +1821,7 @@ document.getElementById('detail-page-form').addEventListener('submit', async (e)
     const idx = places.findIndex(p => p.id === selectedHighlightedPlaceId);
     if (idx !== -1) {
       places[idx].date = nextDate;
+      places[idx].datePublic = detailDraftDatePublic;
       places[idx].notes = nextNotes;
       places[idx].notesPublic = detailDraftNotesPublic;
       places[idx].photos = [...detailDraftPhotos];
@@ -1773,6 +1836,7 @@ document.getElementById('detail-page-form').addEventListener('submit', async (e)
 
   if (pendingMapClickPlace && !pendingMapClickPlace.loading) {
     pendingMapClickPlace.date = nextDate;
+    pendingMapClickPlace.datePublic = detailDraftDatePublic;
     pendingMapClickPlace.notes = nextNotes;
     pendingMapClickPlace.notesPublic = detailDraftNotesPublic;
     pendingMapClickPlace.photos = [...detailDraftPhotos];
@@ -1888,6 +1952,7 @@ document.getElementById('place-form').addEventListener('submit', async (e) => {
     status: document.getElementById('place-status').value,
     type: document.getElementById('place-type').value,
     date: document.getElementById('place-date').value.trim(),
+    datePublic: false,
     notes: document.getElementById('place-notes').value.trim(),
     notesPublic: false,
     photos: [],
@@ -1983,10 +2048,6 @@ document.querySelectorAll('.tab').forEach(btn => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 
-document.querySelectorAll('[data-jump-view]').forEach(btn => {
-  btn.addEventListener('click', () => switchView(btn.dataset.jumpView));
-});
-
 document.getElementById('btn-friend-view-profile').addEventListener('click', () => {
   switchView('profile');
 });
@@ -2047,6 +2108,7 @@ async function savePendingMapClickPlace(overrideDate = null, overrideNotes = nul
     status: targetStatus,
     type: pendingMapClickPlace.type,
     date: finalDate,
+    datePublic: Boolean(pendingMapClickPlace.datePublic),
     notes: finalNotes,
     notesPublic: Boolean(pendingMapClickPlace.notesPublic),
     photos: Array.isArray(pendingMapClickPlace.photos) ? [...pendingMapClickPlace.photos] : [],
@@ -2117,7 +2179,12 @@ function renderSelectionCallout() {
         ${pendingMapClickPlace.countryName ? `<span class="callout-sub" style="color:${palette.text};">${flagHtml}<span>${pendingMapClickPlace.countryName}</span></span>` : ''}
       </div>
       <div class="callout-desktop-fields">
-        <label class="callout-label" for="callout-date-input">Quando</label>
+        <div class="privacy-field-header">
+          <label class="callout-label" for="callout-date-input">Quando</label>
+          <button type="button" class="lock-toggle-btn ${pendingMapClickPlace.datePublic ? 'is-public' : 'is-private'}" data-action="toggle-pending-date-lock">
+            ${getLockButtonHtml(Boolean(pendingMapClickPlace.datePublic))}
+          </button>
+        </div>
         <input id="callout-date-input" class="callout-input" type="text" value="${(pendingMapClickPlace.date || '').replace(/"/g, '&quot;')}" placeholder="Es. Estate 2025 o 18/11/2026" />
         <label class="callout-label" for="callout-note-input">Nota</label>
         <textarea id="callout-note-input" class="callout-textarea" rows="2" placeholder="Scrivi una nota su questo posto...">${pendingMapClickPlace.notes || ''}</textarea>
@@ -2129,6 +2196,10 @@ function renderSelectionCallout() {
     `;
     box.querySelector('[data-action="open-detail-page"]').addEventListener('click', openDetailPage);
     box.querySelector('[data-action="close-callout"]').addEventListener('click', closeSelectionCallout);
+    box.querySelector('[data-action="toggle-pending-date-lock"]').addEventListener('click', () => {
+      pendingMapClickPlace.datePublic = !pendingMapClickPlace.datePublic;
+      renderSelectionCallout();
+    });
     box.querySelector('[data-action="save-pending-place"]').addEventListener('click', () => savePendingMapClickPlace());
     return;
   }
@@ -2195,7 +2266,7 @@ function renderSelectionCallout() {
         </div>
         ${place.countryName ? `<span class="callout-sub" style="color:${palette.text};">${flagHtml}<span>${place.countryName}</span></span>` : ''}
         <div class="callout-desktop-fields">
-          ${place.date ? `<span class="callout-sub">Quando: ${place.date}</span>` : ''}
+          ${place.datePublic && place.date ? `<span class="callout-sub">Quando: ${place.date}</span>` : ''}
           ${place.notesPublic && place.notes ? `<div class="callout-readonly-text">${place.notes}</div>` : ''}
           ${visiblePhotos.length > 0 ? `<div class="place-photos-grid" id="callout-friend-photos"></div>` : ''}
           <div class="callout-actions">
@@ -2239,7 +2310,12 @@ function renderSelectionCallout() {
       </div>
       ${place.countryName ? `<span class="callout-sub" style="color:${palette.text};">${flagHtml}<span>${place.countryName}</span></span>` : ''}
       <div class="callout-desktop-fields">
-        <label class="callout-label" for="callout-date-input">Quando</label>
+        <div class="privacy-field-header">
+          <label class="callout-label" for="callout-date-input">Quando</label>
+          <button type="button" class="lock-toggle-btn ${place.datePublic ? 'is-public' : 'is-private'}" data-action="toggle-date-lock">
+            ${getLockButtonHtml(Boolean(place.datePublic))}
+          </button>
+        </div>
         <input id="callout-date-input" class="callout-input" type="text" value="${(place.date || '').replace(/"/g, '&quot;')}" placeholder="Es. Estate 2025 o 18/11/2026" />
 
         <div class="privacy-field-header">
@@ -2273,6 +2349,18 @@ function renderSelectionCallout() {
 
     box.querySelector('[data-action="open-detail-page"]').addEventListener('click', openDetailPage);
     box.querySelector('[data-action="close-callout"]').addEventListener('click', closeSelectionCallout);
+
+    const dateLockBtn = box.querySelector('[data-action="toggle-date-lock"]');
+    if (dateLockBtn) {
+      dateLockBtn.addEventListener('click', async () => {
+        const idx = places.findIndex(p => p.id === place.id);
+        if (idx === -1) return;
+        places[idx].datePublic = !places[idx].datePublic;
+        renderSelectionCallout();
+        await syncUserCloudData();
+        showToast(places[idx].datePublic ? 'Quando reso pubblico' : 'Quando reso privato');
+      });
+    }
 
     const noteLockBtn = box.querySelector('[data-action="toggle-note-lock"]');
     if (noteLockBtn) {
@@ -3017,9 +3105,10 @@ function renderGroupedByCountryList(list, title, viewKey) {
 
         const infoDiv = document.createElement('div');
         infoDiv.className = 'place-info';
+        const showDate = isFriend ? (place.datePublic && place.date) : place.date;
         infoDiv.innerHTML = `
           <strong style="${isSelected ? `color:${accentText};font-weight:500;` : ''}">${place.name}</strong>
-          ${place.date ? `<span class="place-meta">${place.date}</span>` : ''}
+          ${showDate ? `<span class="place-meta">${place.date}</span>` : ''}
         `;
         infoDiv.addEventListener('click', () => selectWithThresholdZoomPlace(place.id));
         itemLi.appendChild(infoDiv);
