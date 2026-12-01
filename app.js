@@ -343,6 +343,7 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
 let markersLayer = L.layerGroup().addTo(map);
 let countriesGeoLayer = null;
 let countriesGeoData = null;
+let countriesRenderToken = 0;
 let clickMarker = null;
 let clickReverseAbort = null;
 
@@ -1232,7 +1233,41 @@ function setView(viewName, options = {}) {
   }
 
   currentView = viewName;
+  countriesRenderToken += 1;
+  if (countriesGeoLayer) {
+    map.removeLayer(countriesGeoLayer);
+    countriesGeoLayer = null;
+  }
+  markersLayer.clearLayers();
   clearSelection();
+
+  tabButtons.forEach((btn) => {
+    const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
+    btn.classList.toggle("active", isOwnActive);
+  });
+
+  mapLayout.classList.add("hidden");
+  explorePage.classList.add("hidden");
+  profilePage.classList.add("hidden");
+
+  if (viewName === "explore") {
+    explorePage.classList.remove("hidden");
+    renderExploreResults(exploreUserInput.value.trim());
+    return;
+  }
+
+  if (viewName === "profile") {
+    profilePage.classList.remove("hidden");
+    renderProfilePage();
+    return;
+  }
+
+  mapLayout.classList.remove("hidden");
+  setTimeout(() => map.invalidateSize(), 80);
+  renderSidebarList();
+  renderStats();
+  renderCountriesLayer();
+}
 
   tabButtons.forEach((btn) => {
     const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
@@ -2567,6 +2602,9 @@ function matchGeoFeatureToState(feature, targetStates) {
 }
 
 async function renderCountriesLayer() {
+  const token = ++countriesRenderToken;
+  const activeViewAtStart = currentView;
+
   if (countriesGeoLayer) {
     map.removeLayer(countriesGeoLayer);
     countriesGeoLayer = null;
@@ -2574,27 +2612,30 @@ async function renderCountriesLayer() {
   markersLayer.clearLayers();
 
   // Nella pagina delle città: SOLO i pallini rosa, nessuna evidenziazione degli stati
-  if (currentView === "cities") {
+  if (activeViewAtStart === "cities") {
     renderMapMarkers();
     return;
   }
 
-  if (currentView !== "countries" && currentView !== "wishlist") {
+  if (activeViewAtStart !== "countries" && activeViewAtStart !== "wishlist") {
     return;
   }
 
-  const isWishlist = currentView === "wishlist";
+  const isWishlist = activeViewAtStart === "wishlist";
   if (isWishlist) {
     renderMapMarkers();
   }
 
   const geo = await ensureCountriesGeoJson();
+  if (token !== countriesRenderToken || currentView !== activeViewAtStart) {
+    return;
+  }
+
   const list = getEffectivePlaces();
-  // In wishlist evidenziamo esclusivamente in verde gli stati in wishlist (anche se già visitati altrove)
   const targetStates = deriveStatesFromPlaces(list, isWishlist ? "wishlist" : "visited");
 
   if (geo) {
-    countriesGeoLayer = L.geoJSON(geo, {
+    const nextGeoLayer = L.geoJSON(geo, {
       interactive: !isWishlist,
       style: (feature) => {
         const match = matchGeoFeatureToState(feature, targetStates);
@@ -2635,7 +2676,13 @@ async function renderCountriesLayer() {
           });
         }
       }
-    }).addTo(map);
+    });
+
+    if (token !== countriesRenderToken || currentView !== activeViewAtStart) {
+      return;
+    }
+
+    countriesGeoLayer = nextGeoLayer.addTo(map);
   }
 
   if (!isWishlist) {
