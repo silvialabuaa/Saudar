@@ -604,7 +604,7 @@ function clearAccountFeedback() {
 }
 
 function getUserInitial(username, email) {
-  const src = (myProfile.profileName || username || email || "U").trim();
+  const src = (username || email || "U").trim();
   return (src[0] || "U").toUpperCase();
 }
 
@@ -629,7 +629,9 @@ function syncAvatars() {
   renderAvatarElement(desktopAvatarBtn, myProfile.avatarData, initial);
   renderAvatarElement(mobileAvatarBtn, myProfile.avatarData, initial);
   renderAvatarElement(accountAvatarPreview, myProfile.avatarData, initial);
-  renderAvatarElement(profileHeroAvatarBtn, myProfile.avatarData, initial);
+  if (!isViewingOtherUser()) {
+    renderAvatarElement(profileHeroAvatarBtn, myProfile.avatarData, initial);
+  }
   if (btnRemoveAvatar) {
     btnRemoveAvatar.classList.toggle("hidden", !myProfile.avatarData);
   }
@@ -1601,6 +1603,7 @@ function exitFriendMode(goToMyProfile = true) {
   viewingPosts = [];
   viewingFriendsCount = 0;
   friendBanner.classList.add("hidden");
+  syncAvatars();
 
   if (goToMyProfile) {
     setView("profile");
@@ -1627,6 +1630,35 @@ btnFriendshipAction.addEventListener("click", async () => {
   }
 });
 
+// --- Timestamp relativo stile Instagram ---
+function formatRelativeTime(createdAt) {
+  if (!createdAt) return "";
+  const ts = typeof createdAt === "number" ? createdAt : new Date(createdAt).getTime();
+  if (Number.isNaN(ts) || ts <= 0) return "";
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 10) return "adesso";
+  if (diffSec < 60) return `${diffSec} sec`;
+
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} min`;
+
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} h`;
+
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays} g`;
+
+  const diffWeeks = Math.floor(diffDays / 7);
+  if (diffWeeks < 5) return `${diffWeeks} w`;
+
+  return new Date(ts).toLocaleDateString("it-IT", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+}
+
 // --- Pagina Profilo & Feed ---
 function renderProfilePage() {
   const prof = getEffectiveProfile();
@@ -1634,6 +1666,12 @@ function renderProfilePage() {
   const feedItems = getEffectivePosts();
   const other = isViewingOtherUser();
   const mapsAllowed = canViewOtherUserMaps();
+
+  renderAvatarElement(
+    profileHeroAvatarBtn,
+    prof.avatarData,
+    getUserInitial(prof.username, other ? "" : currentUser?.email)
+  );
 
   profileHeroUsername.textContent = `@${prof.username || "utente"}`;
   profileVisibilityBadge.textContent = prof.isPublic ? "Pubblico" : "Privato";
@@ -1776,11 +1814,26 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
       : "Viaggio";
     head.appendChild(placeTitle);
 
+    const metaRight = document.createElement("div");
+    metaRight.className = "feed-entry-meta";
+
     if (showPeriod) {
       const per = document.createElement("span");
       per.className = "feed-entry-period";
       per.textContent = entry.period;
-      head.appendChild(per);
+      metaRight.appendChild(per);
+    }
+
+    const relTime = formatRelativeTime(entry.createdAt);
+    if (relTime) {
+      const timeEl = document.createElement("span");
+      timeEl.className = "feed-entry-time";
+      timeEl.textContent = relTime;
+      metaRight.appendChild(timeEl);
+    }
+
+    if (metaRight.children.length > 0) {
+      head.appendChild(metaRight);
     }
     card.appendChild(head);
 
@@ -2297,14 +2350,6 @@ function renderSidebarList() {
   });
 }
 
-async function deletePlaceById(id) {
-  if (!currentUser || isViewingOtherUser()) return;
-  const nextPlaces = places.filter((p) => p.id !== id);
-  await savePlacesArrayToFirestore(nextPlaces);
-  if (activeCalloutPlaceId === id) clearSelection();
-  showToast("Luogo eliminato");
-}
-
 function focusPlace(p) {
   if (typeof p.lat === "number" && typeof p.lon === "number") {
     placeClickMarkerOnly(p.lat, p.lon);
@@ -2558,7 +2603,6 @@ async function renderCountriesLayer() {
   }
 
   const list = getEffectivePlaces();
-  // In wishlist evidenziamo esclusivamente in verde gli stati in wishlist (anche se già visitati altrove)
   const targetStates = deriveStatesFromPlaces(list, isWishlist ? "wishlist" : "visited");
 
   if (geo) {
@@ -3136,11 +3180,14 @@ async function persistPlaceChanges(draft) {
   if (!currentUser || !draft?.id) return;
   const nextPlaces = places.map((pl) => {
     if (pl.id !== draft.id) return pl;
+    const hadContent = Boolean(pl.notes || (Array.isArray(pl.photos) && pl.photos.length > 0));
+    const hasContentNow = Boolean(draft.notes || (Array.isArray(draft.photos) && draft.photos.length > 0));
     return {
       ...pl,
       date: draft.date || "",
       notes: draft.notes || "",
       photos: Array.isArray(draft.photos) ? draft.photos : [],
+      createdAt: (!hadContent && hasContentNow) ? Date.now() : (pl.createdAt || Date.now()),
       privacy: {
         datePrivate: Boolean(draft.privacy?.datePrivate),
         notePrivate: Boolean(draft.privacy?.notePrivate),
