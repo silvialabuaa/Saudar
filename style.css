@@ -1940,6 +1940,8 @@ html, body {
 
   .map-layout {
     flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .sidebar {
@@ -1955,7 +1957,8 @@ html, body {
 
   .map-container {
     flex: 1 1 auto;
-    min-height: 280px;
+    min-height: 320px;
+    height: 100%;
   }
 
   .selection-callout {
@@ -1975,4 +1978,49 @@ html, body {
   .account-inline-form {
     flex-direction: column;
   }
+}
+
+.click-place-popup .leaflet-popup-content-wrapper {
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  padding: 0;
+}
+
+.click-place-popup .leaflet-popup-content {
+  margin: 8px 11px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  color: #18181b;
+}
+
+.click-popup-title {
+  font-weight: 700;
+  font-size: 0.85rem;
+  margin-bottom: 2px;
+}
+
+.click-popup-sub {
+  font-size: 0.74rem;
+  color: #71717a;
+  margin-bottom: 6px;
+}
+
+.click-popup-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.click-popup-btn {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: #e11d8a;
+  cursor: pointer;
+}
+
+.click-popup-btn.is-wish {
+  background: #10b981;
 }
