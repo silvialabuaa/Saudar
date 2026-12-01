@@ -314,7 +314,7 @@ function isMobileViewport() {
   return window.innerWidth <= 768;
 }
 
-// Mappa Leaflet: niente + / - su telefono, base Esri senza API key
+// Mappa Leaflet: niente + / - su telefono, base Esri senza API key e zoom fluido
 const map = L.map("map", {
   worldCopyJump: true,
   zoomControl: !isMobileViewport(),
@@ -333,7 +333,7 @@ L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_L
   maxZoom: 16
 }).addTo(map);
 
-// Riferimento etichette sopra i poligoni degli stati
+// Riferimento etichette (stati a zoom basso, città a zoom maggiore) sopra i poligoni degli stati
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
   pane: "labelsPane",
   maxZoom: 16,
@@ -1240,35 +1240,6 @@ function setView(viewName, options = {}) {
   }
   markersLayer.clearLayers();
   clearSelection();
-
-  }
-  tabButtons.forEach((btn) => {
-    const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
-    btn.classList.toggle("active", isOwnActive);
-  });
-
-  mapLayout.classList.add("hidden");
-  explorePage.classList.add("hidden");
-  profilePage.classList.add("hidden");
-
-  if (viewName === "explore") {
-    explorePage.classList.remove("hidden");
-    renderExploreResults(exploreUserInput.value.trim());
-    return;
-  }
-
-  if (viewName === "profile") {
-    profilePage.classList.remove("hidden");
-    renderProfilePage();
-    return;
-  }
-
-  mapLayout.classList.remove("hidden");
-  setTimeout(() => map.invalidateSize(), 80);
-  renderSidebarList();
-  renderStats();
-  renderCountriesLayer();
-}
 
   tabButtons.forEach((btn) => {
     const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
@@ -2633,6 +2604,7 @@ async function renderCountriesLayer() {
   }
 
   const list = getEffectivePlaces();
+  // In wishlist evidenziamo esclusivamente in verde gli stati in wishlist (anche se già visitati altrove)
   const targetStates = deriveStatesFromPlaces(list, isWishlist ? "wishlist" : "visited");
 
   if (geo) {
