@@ -7,7 +7,7 @@ html, body {
   padding: 0;
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f4f4f5;
+  background: #ffffff;
   color: #18181b;
 }
 
@@ -39,7 +39,7 @@ html, body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: linear-gradient(135deg, #fdf2f8 0%, #f4f4f5 55%, #fff7ed 100%);
+  background: #fafafa;
 }
 
 .auth-card {
@@ -49,7 +49,6 @@ html, body {
   border: 1px solid #e4e4e7;
   border-radius: 16px;
   padding: 28px 24px;
-  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.08);
 }
 
 .auth-brand {
@@ -161,7 +160,7 @@ html, body {
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
 }
@@ -245,37 +244,40 @@ html, body {
   border-color: #a7f3d0;
 }
 
-/* Tabs */
+/* Tabs (solo icone) */
 .tabs {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 
 .tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  border: 1px solid #e4e4e7;
-  background: #fafafa;
-  padding: 7px 14px;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: #3f3f46;
+  color: #52525b;
   white-space: nowrap;
 }
 
+.tab:hover {
+  background: #f4f4f5;
+  color: #18181b;
+}
+
 .tab-icon {
-  width: 16px;
-  height: 16px;
+  width: 19px;
+  height: 19px;
   flex-shrink: 0;
 }
 
 .tab.active {
   background: #18181b;
   color: #ffffff;
-  border-color: #18181b;
 }
 
 .topbar-actions {
@@ -285,45 +287,47 @@ html, body {
   flex-shrink: 0;
 }
 
+/* Bottone "+" senza tondino, stesso grigio del font */
 .composer-plus-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid #d4d4d8;
-  background: #18181b;
-  color: #ffffff;
-  font-size: 1.2rem;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: #52525b;
+  font-size: 1.45rem;
   line-height: 1;
-  font-weight: 600;
+  font-weight: 400;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
 }
 
 .composer-plus-btn:hover {
-  background: #27272a;
+  color: #18181b;
 }
 
 .icon-btn {
-  border: 1px solid #d4d4d8;
-  background: #ffffff;
-  color: #18181b;
+  border: none;
+  background: transparent;
+  color: #52525b;
   border-radius: 8px;
-  padding: 6px 10px;
-  font-size: 1rem;
+  padding: 6px 8px;
+  font-size: 1.05rem;
   line-height: 1;
   cursor: pointer;
 }
 
 .icon-btn:hover {
   background: #f4f4f5;
+  color: #18181b;
 }
 
 /* Avatars */
 .avatar-circle {
   border-radius: 50%;
-  border: 1px solid #d4d4d8;
+  border: 1px solid #e4e4e7;
   background: #18181b;
   color: #ffffff;
   font-weight: 700;
@@ -344,10 +348,10 @@ html, body {
 }
 
 .avatar-xs { width: 24px; height: 24px; font-size: 0.72rem; cursor: default; }
-.avatar-sm { width: 34px; height: 34px; font-size: 0.85rem; }
+.avatar-sm { width: 32px; height: 32px; font-size: 0.82rem; }
 .avatar-md { width: 44px; height: 44px; font-size: 1rem; }
 .avatar-lg { width: 64px; height: 64px; font-size: 1.35rem; cursor: default; }
-.avatar-xl { width: 84px; height: 84px; font-size: 1.7rem; }
+.avatar-xl { width: 78px; height: 78px; font-size: 1.55rem; }
 
 /* Dropdown Menu Desktop */
 .menu-anchor {
@@ -733,13 +737,11 @@ html, body {
   padding: 4px 6px;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #52525b;
+  color: #71717a;
   cursor: pointer;
-  border-radius: 6px;
 }
 
 .plain-action-btn:hover {
-  background: #f4f4f5;
   color: #18181b;
 }
 
@@ -1080,41 +1082,40 @@ html, body {
   cursor: pointer;
 }
 
-/* Social Pages (Esplora & Profilo) */
+/* Social Pages (Esplora & Profilo senza riquadri) */
 .social-page {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 16px 48px;
-  background: #f4f4f5;
+  padding: 22px 18px 48px;
+  background: #ffffff;
 }
 
 .social-page-inner {
-  max-width: 780px;
+  max-width: 720px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 .social-page-title {
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-size: 1.35rem;
+  font-weight: 700;
 }
 
 .social-page-subtitle {
   margin: 4px 0 0;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: #71717a;
 }
 
 .explore-search-card,
-.social-card,
-.profile-hero-card {
-  background: #ffffff;
-  border: 1px solid #e4e4e7;
-  border-radius: 14px;
-  padding: 18px;
+.social-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .social-card-header-row {
@@ -1122,13 +1123,14 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .social-card-title {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.98rem;
   font-weight: 700;
+  color: #18181b;
 }
 
 .profile-hero-card {
@@ -1137,12 +1139,17 @@ html, body {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0 0 14px;
+  border-bottom: 1px solid #f4f4f5;
 }
 
 .profile-hero-main {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
   flex: 1;
 }
@@ -1156,49 +1163,42 @@ html, body {
 
 .profile-username-heading {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 800;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #18181b;
 }
 
 .visibility-badge {
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 999px;
   background: #f4f4f5;
   color: #52525b;
-  border: 1px solid #e4e4e7;
 }
 
 .visibility-badge.is-public {
   background: #ecfdf5;
   color: #047857;
-  border-color: #a7f3d0;
 }
 
 .profile-stats-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-top: 10px;
-}
-
-.profile-stat-pill {
-  background: #fafafa;
-  border: 1px solid #e4e4e7;
-  border-radius: 10px;
-  padding: 6px 12px;
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 0.82rem;
+  margin-top: 8px;
+  font-size: 0.84rem;
   color: #52525b;
 }
 
-.profile-stat-pill strong {
-  font-size: 0.98rem;
+.profile-stat-inline strong {
   color: #18181b;
+  font-weight: 700;
+}
+
+.profile-stat-sep {
+  color: #a1a1aa;
 }
 
 .profile-bio-text {
@@ -1222,28 +1222,28 @@ html, body {
 }
 
 .top3-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
 .top3-item {
-  border: 1px solid #e4e4e7;
-  border-radius: 10px;
-  padding: 10px 12px;
-  background: #fafafa;
+  border: none;
+  border-radius: 0;
+  padding: 2px 0;
+  background: transparent;
   display: flex;
   align-items: center;
   gap: 10px;
 }
 
 .top3-rank {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: #18181b;
   color: #ffffff;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -1252,13 +1252,13 @@ html, body {
 }
 
 .top3-place-name {
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   font-weight: 700;
   color: #18181b;
 }
 
 .top3-place-sub {
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   color: #71717a;
 }
 
@@ -1281,19 +1281,20 @@ html, body {
 }
 
 .user-result-row {
-  border: 1px solid #e4e4e7;
-  border-radius: 10px;
-  padding: 10px 12px;
+  border: none;
+  border-bottom: 1px solid #f4f4f5;
+  border-radius: 0;
+  padding: 10px 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  background: #fafafa;
+  background: transparent;
   cursor: pointer;
 }
 
 .user-result-row:hover {
-  background: #f4f4f5;
+  background: #fafafa;
 }
 
 .user-result-left {
@@ -1349,21 +1350,27 @@ html, body {
   flex-shrink: 0;
 }
 
-/* Feed Entries */
+/* Feed Entries senza riquadri */
 .profile-feed-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .feed-entry {
-  border: 1px solid #e4e4e7;
-  border-radius: 12px;
-  padding: 14px;
-  background: #fafafa;
+  border: none;
+  border-bottom: 1px solid #f4f4f5;
+  border-radius: 0;
+  padding: 0 0 14px;
+  background: transparent;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.feed-entry:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
 }
 
 .feed-entry-head {
@@ -1381,9 +1388,9 @@ html, body {
 }
 
 .feed-entry-period {
-  font-size: 0.76rem;
+  font-size: 0.78rem;
   color: #71717a;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .feed-entry-note {
@@ -1406,7 +1413,7 @@ html, body {
 .account-page {
   position: fixed;
   inset: 0;
-  background: #f4f4f5;
+  background: #ffffff;
   z-index: 3500;
   display: flex;
   flex-direction: column;
@@ -1446,15 +1453,16 @@ html, body {
   padding: 20px 16px 48px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .account-card,
 .detail-card {
-  background: #ffffff;
-  border: 1px solid #e4e4e7;
-  border-radius: 14px;
-  padding: 18px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #f4f4f5;
+  border-radius: 0;
+  padding: 0 0 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1555,27 +1563,21 @@ html, body {
 
 .account-default-locks {
   padding-top: 8px;
-  border-top: 1px solid #f4f4f5;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .account-locks-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .account-lock-item {
-  border: 1px solid #e4e4e7;
-  border-radius: 10px;
-  padding: 8px 10px;
-  background: #fafafa;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   font-size: 0.82rem;
   font-weight: 600;
 }
@@ -1585,10 +1587,6 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #fafafa;
-  border: 1px solid #e4e4e7;
 }
 
 .account-email-value {
@@ -1633,7 +1631,7 @@ html, body {
 .detail-page {
   position: fixed;
   inset: 0;
-  background: #f4f4f5;
+  background: #ffffff;
   z-index: 3600;
   display: flex;
   flex-direction: column;
@@ -1907,37 +1905,37 @@ html, body {
   }
 
   .topbar {
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    gap: 8px;
+    flex-wrap: nowrap;
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .topbar-left {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
+    gap: 6px;
   }
 
-  .topbar-actions {
-    flex: 0 0 auto;
+  .brand {
+    font-size: 1rem;
   }
 
   .tabs {
-    order: 3;
-    width: 100%;
-    justify-content: space-between;
-    gap: 4px;
+    flex: 1;
+    justify-content: space-around;
+    gap: 2px;
   }
 
   .tab {
-    flex: 1;
-    justify-content: center;
-    padding: 7px 6px;
-    font-size: 0.74rem;
-    gap: 4px;
+    padding: 7px 8px;
   }
 
   .tab-icon {
-    width: 15px;
-    height: 15px;
+    width: 18px;
+    height: 18px;
+  }
+
+  .topbar-actions {
+    gap: 2px;
   }
 
   .map-layout {
@@ -1970,9 +1968,7 @@ html, body {
     padding: 10px 12px;
   }
 
-  .top3-list,
-  .top3-slots-grid,
-  .account-locks-grid {
+  .top3-slots-grid {
     grid-template-columns: 1fr;
   }
 

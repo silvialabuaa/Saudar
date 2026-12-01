@@ -116,7 +116,6 @@
             <path d="M20 21a8 8 0 0 0-16 0"></path>
             <circle cx="12" cy="8" r="4"></circle>
           </svg>
-          <span class="tab-label">Profilo</span>
         </button>
 
         <button class="tab" data-view="cities" title="Città" aria-label="Città">
@@ -125,7 +124,6 @@
             <path d="M5 9.5V21h14V9.5"></path>
             <path d="M10 21v-6h4v6"></path>
           </svg>
-          <span class="tab-label">Città</span>
         </button>
 
         <button class="tab" data-view="countries" title="Stati" aria-label="Stati">
@@ -135,14 +133,12 @@
             <path d="M12 3a14.5 14.5 0 0 1 0 18"></path>
             <path d="M12 3a14.5 14.5 0 0 0 0 18"></path>
           </svg>
-          <span class="tab-label">Stati</span>
         </button>
 
         <button class="tab" data-view="wishlist" title="Wishlist" aria-label="Wishlist">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 20.5s-7-4.35-9.2-8.55C1.1 8.65 3.3 5 6.9 5c2.05 0 3.4 1.05 4.1 2.2.7-1.15 2.05-2.2 4.1-2.2 3.6 0 5.8 3.65 4.1 6.95-2.2 4.2-9.2 8.55-9.2 8.55z"></path>
           </svg>
-          <span class="tab-label">Wishlist</span>
         </button>
 
         <button class="tab" data-view="explore" title="Esplora" aria-label="Esplora">
@@ -150,7 +146,6 @@
             <circle cx="11" cy="11" r="7"></circle>
             <path d="m20 20-3.5-3.5"></path>
           </svg>
-          <span class="tab-label">Esplora</span>
         </button>
       </nav>
 
@@ -355,22 +350,13 @@
               </div>
 
               <div class="profile-stats-row">
-                <div class="profile-stat-pill">
-                  <strong id="profile-stat-states">0</strong>
-                  <span>Stati</span>
-                </div>
-                <div class="profile-stat-pill">
-                  <strong id="profile-stat-cities">0</strong>
-                  <span>Città</span>
-                </div>
-                <div class="profile-stat-pill">
-                  <strong id="profile-stat-wishlist">0</strong>
-                  <span>Wishlist</span>
-                </div>
-                <div class="profile-stat-pill">
-                  <strong id="profile-stat-friends">0</strong>
-                  <span>Amici</span>
-                </div>
+                <span class="profile-stat-inline"><strong id="profile-stat-states">0</strong> stati</span>
+                <span class="profile-stat-sep">·</span>
+                <span class="profile-stat-inline"><strong id="profile-stat-cities">0</strong> città</span>
+                <span class="profile-stat-sep">·</span>
+                <span class="profile-stat-inline"><strong id="profile-stat-wishlist">0</strong> wishlist</span>
+                <span class="profile-stat-sep">·</span>
+                <span class="profile-stat-inline"><strong id="profile-stat-friends">0</strong> amici</span>
               </div>
             </div>
           </div>
