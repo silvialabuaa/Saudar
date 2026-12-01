@@ -2397,11 +2397,9 @@ function renderStats() {
   pieSliceEl.setAttribute("stroke-dasharray", `${visitedDash} ${PIE_CIRCUMFERENCE}`);
   wishlistPieSliceEl.setAttribute("stroke-dasharray", `${wishlistDash} ${PIE_CIRCUMFERENCE}`);
 
-  const isCitiesTab = currentView === "cities";
   const isCountriesTab = currentView === "countries";
   const isWishlistTab = currentView === "wishlist";
 
-  // Sotto la percentuale visitati va sempre il numero di stati visitati; sotto la wishlist va sempre il numero di stati in wishlist
   statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
   wishlistStatCountriesEl.classList.remove("hidden");
   wishlistStatCountriesEl.textContent = `${wishlistStates.length} / ${TOTAL_COUNTRIES} Stati`;
@@ -2410,33 +2408,33 @@ function renderStats() {
     pieSliceEl.style.stroke = "#9ca3af";
     statPercentEl.style.color = "#6b7280";
     statCountriesEl.style.color = "#6b7280";
+
     wishlistPieSliceEl.style.stroke = "#10b981";
     wishlistStatPercentEl.style.color = "#047857";
     wishlistStatCountriesEl.style.color = "#047857";
+
     statPlacesEl.textContent = `${wishlistItemsCount} luoghi in wishlist`;
     visitedPieBoxEl.classList.add("is-inactive");
     wishlistPieBoxEl.classList.remove("is-inactive");
-  } else if (isCountriesTab) {
-    pieSliceEl.style.stroke = "#f97316";
-    statPercentEl.style.color = "#c2410c";
-    statCountriesEl.style.color = "#c2410c";
-    wishlistPieSliceEl.style.stroke = "#10b981";
-    wishlistStatPercentEl.style.color = "#047857";
-    wishlistStatCountriesEl.style.color = "#047857";
-    statPlacesEl.textContent = `${visitedStates.length} stati visitati`;
-    visitedPieBoxEl.classList.remove("is-inactive");
-    wishlistPieBoxEl.classList.remove("is-inactive");
   } else {
-    // Pagina Città: percentuale visitati in rosa (#e11d8a)
-    pieSliceEl.style.stroke = "#e11d8a";
-    statPercentEl.style.color = "#e11d8a";
-    statCountriesEl.style.color = "#be185d";
-    wishlistPieSliceEl.style.stroke = "#10b981";
-    wishlistStatPercentEl.style.color = "#047857";
-    wishlistStatCountriesEl.style.color = "#047857";
-    statPlacesEl.textContent = `${visitedItemsCount} città visitate`;
+    if (isCountriesTab) {
+      pieSliceEl.style.stroke = "#f97316";
+      statPercentEl.style.color = "#c2410c";
+      statCountriesEl.style.color = "#c2410c";
+      statPlacesEl.textContent = `${visitedStates.length} stati visitati`;
+    } else {
+      pieSliceEl.style.stroke = "#e11d8a";
+      statPercentEl.style.color = "#e11d8a";
+      statCountriesEl.style.color = "#be185d";
+      statPlacesEl.textContent = `${visitedItemsCount} città visitate`;
+    }
+
+    wishlistPieSliceEl.style.stroke = "#9ca3af";
+    wishlistStatPercentEl.style.color = "#6b7280";
+    wishlistStatCountriesEl.style.color = "#6b7280";
+
     visitedPieBoxEl.classList.remove("is-inactive");
-    wishlistPieBoxEl.classList.remove("is-inactive");
+    wishlistPieBoxEl.classList.add("is-inactive");
   }
 }
 

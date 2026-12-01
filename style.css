@@ -2375,3 +2375,87 @@ header .left > :not(.brand):not(.search-box):not(.mobile-search-wrap),
     transform: none !important;
   }
 }
+
+/* Fix definitivo percentuali su telefono + opacità grigia simmetrica */
+html,
+body,
+#app-shell,
+#map-layout {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+.pie-box.is-inactive,
+#visited-pie-box.is-inactive,
+#wishlist-pie-box.is-inactive {
+  opacity: 0.45 !important;
+  filter: grayscale(100%) !important;
+}
+
+@media (max-width: 768px) {
+  header .search-box,
+  .topbar .search-box,
+  .top-search,
+  #search-input,
+  #mobile-search-input {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  .stats-bar,
+  .stats-row,
+  .pie-stats,
+  .sidebar-stats,
+  .map-stats-bar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    flex-wrap: nowrap !important;
+    overflow: hidden !important;
+  }
+
+  .pie-box,
+  #visited-pie-box,
+  #wishlist-pie-box,
+  .pie-stat-item {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    max-width: 50% !important;
+    box-sizing: border-box !important;
+  }
+
+  .pie-box svg,
+  .pie-chart,
+  .donut-chart {
+    width: 34px !important;
+    height: 34px !important;
+    flex: 0 0 34px !important;
+  }
+
+  #stat-percent,
+  #wishlist-stat-percent,
+  .stat-percent,
+  .pie-percent {
+    font-size: 13px !important;
+    line-height: 1.15 !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  #stat-countries,
+  #wishlist-stat-countries,
+  .stat-countries {
+    font-size: 11px !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+  }
+}
