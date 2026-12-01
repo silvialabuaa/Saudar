@@ -1,4 +1,6 @@
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -2093,4 +2095,8 @@ html, body {
   .leaflet-control-zoom {
     display: none !important;
   }
+}
+
+.leaflet-tile-pane {
+  will-change: transform;
 }

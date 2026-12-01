@@ -314,27 +314,34 @@ function isMobileViewport() {
   return window.innerWidth <= 768;
 }
 
-// Mappa Leaflet: niente + / - su telefono, base pulita senza messaggi API key
+// Mappa Leaflet: niente + / - su telefono, base chiara ed essenziale
 const map = L.map("map", {
   worldCopyJump: true,
-  zoomControl: !isMobileViewport()
+  zoomControl: !isMobileViewport(),
+  zoomSnap: 0.5,
+  zoomDelta: 0.5,
+  wheelPxPerZoomLevel: 100
 }).setView([41.9, 12.5], 4);
 
 map.createPane("labelsPane");
 map.getPane("labelsPane").style.zIndex = "620";
 map.getPane("labelsPane").style.pointerEvents = "none";
 
-// Base geografica chiara senza scritte
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-  attribution: "Esri",
-  maxZoom: 16
+// Base geografica chiara senza etichette
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
+  subdomains: "abcd",
+  attribution: "&copy; OpenStreetMap &copy; CARTO",
+  detectRetina: true,
+  maxZoom: 18
 }).addTo(map);
 
-// Riferimento etichette (stati a zoom basso, città a zoom maggiore) sopra i poligoni degli stati
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+// Solo etichette essenziali sopra i poligoni
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png", {
+  subdomains: "abcd",
   pane: "labelsPane",
-  maxZoom: 16,
-  opacity: 0.92
+  detectRetina: true,
+  maxZoom: 18,
+  opacity: 0.95
 }).addTo(map);
 
 let markersLayer = L.layerGroup().addTo(map);
