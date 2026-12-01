@@ -1240,6 +1240,7 @@ function setView(viewName, options = {}) {
   }
   markersLayer.clearLayers();
   clearSelection();
+  }
 
   tabButtons.forEach((btn) => {
     const isOwnActive = !isViewingOtherUser() && btn.dataset.view === viewName;
