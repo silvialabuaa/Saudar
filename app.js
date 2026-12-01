@@ -23,6 +23,7 @@ import {
   orderBy,
   limit
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { feature as topojsonFeature } from "https://esm.sh/topojson-client@3";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCFBP2d4WrhRSODgU5cLvSvOI9NVJXv-GQ",
@@ -240,20 +241,18 @@ const photoLightbox = document.getElementById("photo-lightbox");
 const lightboxImg = document.getElementById("lightbox-img");
 const btnCloseLightbox = document.getElementById("btn-close-lightbox");
 
-// Mappa Leaflet (Esri World Gray Canvas originale)
+// Mappa Leaflet (CartoDB Positron: essenziale, nitida e progressiva con lo zoom)
 const map = L.map("map", { worldCopyJump: true }).setView([41.9, 12.5], 4);
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-  attribution: "Tiles &copy; Esri",
-  maxZoom: 16
-}).addTo(map);
-L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
-  maxZoom: 16,
-  pane: "overlayPane"
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  attribution: "&copy; OpenStreetMap &copy; CARTO",
+  subdomains: "abcd",
+  maxZoom: 19
 }).addTo(map);
 
 let markersLayer = L.layerGroup().addTo(map);
 let countriesGeoLayer = null;
 let countriesGeoData = null;
+let clickMarker = null;
 
 // Stato Applicazione
 let isRegisterMode = false;
@@ -1939,6 +1938,7 @@ function selectSearchResult(res) {
   placeNotesInput.value = "";
   placeForm.classList.remove("hidden");
 
+  setClickMarker(res.lat, res.lon);
   map.setView([res.lat, res.lon], res.type === "stato" ? 4 : 10);
 }
 
@@ -2188,12 +2188,52 @@ async function deletePlaceById(id) {
 
 function focusPlace(p) {
   if (typeof p.lat === "number" && typeof p.lon === "number") {
+    setClickMarker(p.lat, p.lon);
     map.setView([p.lat, p.lon], p.type === "stato" ? 4 : 9);
   }
   openPlaceCallout(p);
 }
 
-// --- Mappa, Pin & GeoJSON Stati ---
+// --- Segnaposto nero al clic sulla mappa (precisione legata allo zoom) ---
+function setClickMarker(lat, lon) {
+  if (clickMarker) {
+    map.removeLayer(clickMarker);
+    clickMarker = null;
+  }
+  const zoom = map.getZoom();
+  const size = zoom >= 12 ? 9 : zoom >= 7 ? 8 : 7;
+  const icon = L.divIcon({
+    className: "click-black-pin",
+    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:#18181b;box-shadow:0 0 0 2px rgba(255,255,255,0.85);"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2]
+  });
+  clickMarker = L.marker([lat, lon], { icon, interactive: false, zIndexOffset: 200 }).addTo(map);
+}
+
+map.on("click", (e) => {
+  if (currentView !== "cities" && currentView !== "countries" && currentView !== "wishlist") return;
+  const snap = snapLatLngToZoom(e.latlng.lat, e.latlng.lng, map.getZoom());
+  setClickMarker(snap.lat, snap.lon);
+});
+
+map.on("zoomend", () => {
+  if (!clickMarker) return;
+  const ll = clickMarker.getLatLng();
+  const snap = snapLatLngToZoom(ll.lat, ll.lng, map.getZoom());
+  setClickMarker(snap.lat, snap.lon);
+});
+
+function snapLatLngToZoom(lat, lon, zoom) {
+  const decimals = zoom <= 4 ? 1 : zoom <= 8 ? 2 : zoom <= 13 ? 3 : 4;
+  const factor = Math.pow(10, decimals);
+  return {
+    lat: Math.round(lat * factor) / factor,
+    lon: Math.round(lon * factor) / factor
+  };
+}
+
+// --- Mappa, Pin & Confini Stati (World Atlas 50m / 110m) ---
 function renderMapMarkers() {
   markersLayer.clearLayers();
   if (currentView === "countries") return;
@@ -2215,36 +2255,46 @@ function renderMapMarkers() {
     });
 
     const marker = L.marker([p.lat, p.lon], { icon }).addTo(markersLayer);
-    marker.on("click", () => openPlaceCallout(p));
+    marker.on("click", (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      setClickMarker(p.lat, p.lon);
+      openPlaceCallout(p);
+    });
   });
 }
 
 async function ensureCountriesGeoJson() {
   if (countriesGeoData) return countriesGeoData;
   try {
-    const res = await fetch("https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json");
-    countriesGeoData = await res.json();
+    const res = await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json");
+    const topo = await res.json();
+    const objKey = topo.objects?.countries ? "countries" : Object.keys(topo.objects || {})[0];
+    if (objKey) {
+      countriesGeoData = topojsonFeature(topo, topo.objects[objKey]);
+    }
   } catch {
     countriesGeoData = null;
   }
   return countriesGeoData;
 }
 
-const ISO2_TO_ISO3 = {
-  IT: "ITA", FR: "FRA", DE: "DEU", ES: "ESP", PT: "PRT", GB: "GBR", UK: "GBR",
-  CH: "CHE", AT: "AUT", BE: "BEL", NL: "NLD", LU: "LUX", GR: "GRC", SE: "SWE",
-  NO: "NOR", FI: "FIN", DK: "DNK", IE: "IRL", PL: "POL", CZ: "CZE", SK: "SVK",
-  HU: "HUN", RO: "ROU", BG: "BGR", HR: "HRV", SI: "SVN", RS: "SRB", BA: "BIH",
-  ME: "MNE", MK: "MKD", AL: "ALB", EE: "EST", LV: "LVA", LT: "LTU", UA: "UKR",
-  BY: "BLR", MD: "MDA", IS: "ISL", MT: "MLT", CY: "CYP", VA: "VAT", MC: "MCO",
-  US: "USA", CA: "CAN", MX: "MEX", BR: "BRA", AR: "ARG", CL: "CHL", CO: "COL",
-  PE: "PER", VE: "VEN", UY: "URY", PY: "PRY", BO: "BOL", EC: "ECU", CU: "CUB",
-  DO: "DOM", JM: "JAM", CR: "CRI", PA: "PAN",
-  JP: "JPN", CN: "CHN", KR: "KOR", KP: "PRK", IN: "IND", TH: "THA", VN: "VNM",
-  ID: "IDN", MY: "MYS", PH: "PHL", SG: "SGP", TR: "TUR", IL: "ISR", JO: "JOR",
-  AE: "ARE", SA: "SAU", QA: "QAT", EG: "EGY", MA: "MAR", TN: "TUN", DZ: "DZA",
-  ZA: "ZAF", KE: "KEN", TZ: "TZA", MG: "MDG", ET: "ETH", NG: "NGA", GH: "GHA",
-  AU: "AUS", NZ: "NZL"
+const NUMERIC_TO_ISO2 = {
+  "004": "AF", "008": "AL", "012": "DZ", "020": "AD", "024": "AO", "032": "AR",
+  "036": "AU", "040": "AT", "056": "BE", "068": "BO", "070": "BA", "076": "BR",
+  "100": "BG", "124": "CA", "152": "CL", "156": "CN", "170": "CO", "188": "CR",
+  "191": "HR", "192": "CU", "196": "CY", "203": "CZ", "208": "DK", "214": "DO",
+  "218": "EC", "818": "EG", "233": "EE", "246": "FI", "250": "FR", "276": "DE",
+  "288": "GH", "300": "GR", "320": "GT", "340": "HN", "348": "HU", "352": "IS",
+  "356": "IN", "360": "ID", "364": "IR", "368": "IQ", "372": "IE", "376": "IL",
+  "380": "IT", "388": "JM", "392": "JP", "400": "JO", "404": "KE", "408": "KP",
+  "410": "KR", "414": "KW", "428": "LV", "438": "LI", "440": "LT", "442": "LU",
+  "450": "MG", "458": "MY", "484": "MX", "492": "MC", "498": "MD", "504": "MA",
+  "528": "NL", "554": "NZ", "566": "NG", "578": "NO", "586": "PK", "591": "PA",
+  "604": "PE", "608": "PH", "616": "PL", "620": "PT", "634": "QA", "642": "RO",
+  "643": "RU", "682": "SA", "688": "RS", "702": "SG", "703": "SK", "705": "SI",
+  "710": "ZA", "724": "ES", "752": "SE", "756": "CH", "764": "TH", "788": "TN",
+  "792": "TR", "804": "UA", "784": "AE", "826": "GB", "840": "US", "858": "UY",
+  "862": "VE", "704": "VN", "336": "VA"
 };
 
 const NAME_ALIASES = {
@@ -2267,19 +2317,16 @@ const NAME_ALIASES = {
   "madagascar": ["madagascar"]
 };
 
-function matchGeoFeatureToState(feature, visitedStates) {
+function matchGeoFeatureToState(feature, targetStates) {
   const fName = (feature.properties?.name || "").trim().toLowerCase();
-  const fId = (feature.id || "").trim().toUpperCase();
-  const fIsoA2 = (feature.properties?.["ISO3166-1-Alpha-2"] || feature.properties?.iso_a2 || "").trim().toUpperCase();
-  const fIsoA3 = (feature.properties?.["ISO3166-1-Alpha-3"] || feature.properties?.iso_a3 || "").trim().toUpperCase();
+  const rawId = String(feature.id || "").trim().padStart(3, "0");
+  const mappedIso2 = NUMERIC_TO_ISO2[rawId] || "";
 
-  return visitedStates.find((s) => {
+  return targetStates.find((s) => {
     const sName = (s.name || "").trim().toLowerCase();
     const sCode2 = (s.countryCode || "").trim().toUpperCase();
-    const sCode3 = ISO2_TO_ISO3[sCode2] || sCode2;
 
-    if (sCode2 && ((fIsoA2 && fIsoA2 === sCode2) || (fId && fId === sCode2))) return true;
-    if (sCode3 && ((fIsoA3 && fIsoA3 === sCode3) || (fId && fId === sCode3))) return true;
+    if (sCode2 && mappedIso2 && sCode2 === mappedIso2) return true;
     if (sName && fName === sName) return true;
 
     const aliases = NAME_ALIASES[sName];
@@ -2295,56 +2342,84 @@ async function renderCountriesLayer() {
     countriesGeoLayer = null;
   }
   markersLayer.clearLayers();
-  if (currentView !== "countries") {
+
+  if (currentView !== "countries" && currentView !== "wishlist") {
     renderMapMarkers();
     return;
   }
 
+  const isWishlist = currentView === "wishlist";
+  if (isWishlist) {
+    renderMapMarkers();
+  }
+
   const geo = await ensureCountriesGeoJson();
   const list = getEffectivePlaces();
-  const visitedStates = deriveStatesFromPlaces(list, "visited");
+  const targetStates = deriveStatesFromPlaces(list, isWishlist ? "wishlist" : "visited");
 
   if (geo) {
     countriesGeoLayer = L.geoJSON(geo, {
+      interactive: !isWishlist,
       style: (feature) => {
-        const match = matchGeoFeatureToState(feature, visitedStates);
+        const match = matchGeoFeatureToState(feature, targetStates);
         if (!match) {
           return {
             color: "#cbd5e1",
-            weight: 1,
-            fillColor: "#f8fafc",
-            fillOpacity: 0.2
+            weight: 0.7,
+            fillColor: "#ffffff",
+            fillOpacity: 0
           };
         }
-        const isSelected = match.id === activeCalloutPlaceId;
+        const isSelected = !isWishlist && match.id === activeCalloutPlaceId;
+        if (isWishlist) {
+          return {
+            color: "#059669",
+            weight: 1.4,
+            fillColor: "#10b981",
+            fillOpacity: 0.28
+          };
+        }
         return {
           color: isSelected ? "#9a3412" : "#ea580c",
-          weight: isSelected ? 2.5 : 1.5,
+          weight: isSelected ? 2 : 1.3,
           fillColor: "#fb923c",
-          fillOpacity: isSelected ? 0.55 : 0.35
+          fillOpacity: isSelected ? 0.42 : 0.25
         };
       },
       onEachFeature: (feature, layer) => {
-        const match = matchGeoFeatureToState(feature, visitedStates);
+        if (isWishlist) return;
+        const match = matchGeoFeatureToState(feature, targetStates);
         if (match) {
-          layer.on("click", () => openPlaceCallout(match));
+          layer.on("click", (ev) => {
+            L.DomEvent.stopPropagation(ev);
+            if (typeof match.lat === "number" && typeof match.lon === "number") {
+              setClickMarker(match.lat, match.lon);
+            }
+            openPlaceCallout(match);
+          });
         }
       }
     }).addTo(map);
   }
 
-  visitedStates
-    .filter((s) => ["VA", "MC", "SM", "LI", "AD", "MT", "SG"].includes(s.countryCode) && typeof s.lat === "number" && typeof s.lon === "number")
-    .forEach((s) => {
-      const icon = L.divIcon({
-        className: "custom-pin",
-        html: `<div style="width:13px;height:13px;border-radius:50%;background:#ea580c;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
-        iconSize: [13, 13],
-        iconAnchor: [6.5, 6.5]
+  if (!isWishlist) {
+    targetStates
+      .filter((s) => ["VA", "MC", "SM", "LI", "AD", "MT", "SG"].includes(s.countryCode) && typeof s.lat === "number" && typeof s.lon === "number")
+      .forEach((s) => {
+        const icon = L.divIcon({
+          className: "custom-pin",
+          html: `<div style="width:13px;height:13px;border-radius:50%;background:#ea580c;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+          iconSize: [13, 13],
+          iconAnchor: [6.5, 6.5]
+        });
+        const marker = L.marker([s.lat, s.lon], { icon }).addTo(markersLayer);
+        marker.on("click", (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          setClickMarker(s.lat, s.lon);
+          openPlaceCallout(s);
+        });
       });
-      const marker = L.marker([s.lat, s.lon], { icon }).addTo(markersLayer);
-      marker.on("click", () => openPlaceCallout(s));
-    });
+  }
 }
 
 // --- Callout & Pagina Dettaglio Luogo ---
