@@ -2024,3 +2024,73 @@ html, body {
 .click-popup-btn.is-wish {
   background: #10b981;
 }
+
+/* Elenco mappa pulito senza riquadri, testo più piccolo e non in grassetto */
+.country-group {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.country-group-header {
+  background: transparent !important;
+  color: #3f3f46 !important;
+  padding: 6px 4px;
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.country-count-badge {
+  background: transparent;
+  color: #71717a;
+  font-size: 0.76rem;
+  font-weight: 400;
+  padding: 0;
+}
+
+.country-group-items {
+  padding: 2px 4px 6px 18px;
+  gap: 3px;
+}
+
+.place-item {
+  border: none;
+  border-radius: 0;
+  padding: 4px 2px;
+  background: transparent;
+}
+
+.place-item strong,
+.state-name-orange {
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: #27272a;
+}
+
+.state-name-orange.is-selected {
+  color: #c2410c;
+  text-decoration: underline;
+}
+
+.place-meta {
+  font-size: 0.73rem;
+  color: #71717a;
+}
+
+.state-group-heading-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Esplora pulito */
+#explore-page .social-page-title {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .leaflet-control-zoom {
+    display: none !important;
+  }
+}
