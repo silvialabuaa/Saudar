@@ -2385,66 +2385,44 @@ map.on("click", async (e) => {
   const lon = Number(e.latlng.lng.toFixed(5));
   const zoom = map.getZoom();
 
-  const marker = placeClickMarkerOnly(lat, lon);
+  placeClickMarkerOnly(lat, lon);
   const info = await identifyClickedLocation(lat, lon, zoom);
   if (!info || !info.title || !clickMarker) return;
 
-  const canQuickAdd = !isViewingOtherUser() && currentUser && info.countryCode;
-  const html = `
-    <div>
-      <div class="click-popup-title">${escapeHtml(info.title)}</div>
-      ${info.subtitle ? `<div class="click-popup-sub">${escapeHtml(info.subtitle)}</div>` : ""}
-      ${canQuickAdd ? `
-        <div class="click-popup-actions">
-          <button type="button" class="click-popup-btn" id="popup-add-visited">+ Visitato</button>
-          <button type="button" class="click-popup-btn is-wish" id="popup-add-wishlist">+ Wishlist</button>
-        </div>
-      ` : ""}
-    </div>
-  `;
-
-  marker.bindPopup(html, { className: "click-place-popup", closeButton: false, offset: [0, -2] }).openPopup();
-
-  if (canQuickAdd) {
-    setTimeout(() => {
-      document.getElementById("popup-add-visited")?.addEventListener("click", async () => {
-        marker.closePopup();
-        await quickAddClickedPlace(info, lat, lon, "visited");
-      });
-      document.getElementById("popup-add-wishlist")?.addEventListener("click", async () => {
-        marker.closePopup();
-        await quickAddClickedPlace(info, lat, lon, "wishlist");
-      });
-    }, 20);
-  }
-});
-
-async function quickAddClickedPlace(info, lat, lon, targetStatus) {
-  if (!currentUser || isViewingOtherUser()) return;
-  const locks = myProfile.contentLocks || { notesPrivate: false, periodPrivate: false, photosPrivate: false };
   const isState = info.isStateLevel || currentView === "countries";
-  const newItem = normalizePlaceItem({
-    id: String(Date.now()),
+  const matchedSaved = places.find(
+    (p) =>
+      p.name.trim().toLowerCase() === info.title.trim().toLowerCase() &&
+      (!info.countryCode || !p.countryCode || p.countryCode === info.countryCode)
+  );
+
+  if (matchedSaved) {
+    openPlaceCallout(matchedSaved);
+    return;
+  }
+
+  const draftUnpersisted = {
+    id: `temp_${Date.now()}`,
+    isUnsavedPin: true,
     name: info.title,
     lat,
     lon,
     countryCode: info.countryCode || "",
     countryName: info.country || info.title,
-    status: targetStatus,
+    status: currentView === "wishlist" ? "wishlist" : "visited",
     type: isState ? "stato" : "comune",
     date: "",
     notes: "",
     photos: [],
     privacy: {
-      datePrivate: Boolean(locks.periodPrivate),
-      notePrivate: Boolean(locks.notesPrivate),
-      photosPrivate: Boolean(locks.photosPrivate)
-    },
-    createdAt: Date.now()
-  });
-  await savePlacesArrayToFirestore([...places, newItem]);
-  showToast(targetStatus === "wishlist" ? `Aggiunto alla Wishlist: ${info.title}` : `Salvato: ${info.title}`);
-}
+      datePrivate: Boolean(myProfile.contentLocks?.periodPrivate),
+      notePrivate: Boolean(myProfile.contentLocks?.notesPrivate),
+      photosPrivate: Boolean(myProfile.contentLocks?.photosPrivate)
+    }
+  };
+
+  openPlaceCallout(draftUnpersisted);
+});
 
 // --- Mappa, Pin & Confini Stati ---
 function renderMapMarkers() {
@@ -2669,46 +2647,55 @@ async function setPlaceStatusOrRemove(draftPlace, nextAction) {
   }
 
   const targetStatus = nextAction === "wishlist" ? "wishlist" : "visited";
-  const existsInPlaces = places.some((p) => p.id === draftPlace.id);
+  const existingInPlaces = places.some((p) => p.id === draftPlace.id);
 
   let nextPlaces;
+  let savedPlaceObj;
+
   if (existsInPlaces) {
-    nextPlaces = places.map((p) =>
-      p.id === draftPlace.id
-        ? {
-            ...p,
-            status: targetStatus,
-            date: draftPlace.date ?? p.date ?? "",
-            notes: draftPlace.notes ?? p.notes ?? "",
-            photos: Array.isArray(draftPlace.photos) ? draftPlace.photos : p.photos,
-            privacy: draftPlace.privacy || p.privacy
-          }
-        : p
-    );
-  } else {
-    nextPlaces = [
-      ...places,
-      normalizePlaceItem({
-        ...draftPlace,
-        id: String(Date.now()),
+    nextPlaces = places.map((p) => {
+      if (p.id !== draftPlace.id) return p;
+      const updated = {
+        ...p,
         status: targetStatus,
-        createdAt: Date.now()
-      })
-    ];
+        date: draftPlace.date ?? p.date ?? "",
+        notes: draftPlace.notes ?? p.notes ?? "",
+        photos: Array.isArray(draftPlace.photos) ? draftPlace.photos : p.photos,
+        privacy: draftPlace.privacy || p.privacy
+      };
+      savedPlaceObj = updated;
+      return updated;
+    });
+  } else {
+    savedPlaceObj = normalizePlaceItem({
+      ...draftPlace,
+      id: String(Date.now()),
+      status: targetStatus,
+      createdAt: Date.now()
+    });
+    nextPlaces = [...places, savedPlaceObj];
   }
 
   await savePlacesArrayToFirestore(nextPlaces);
-  clearSelection();
   closeDetailPage();
+
+  if (savedPlaceObj) {
+    openPlaceCallout(savedPlaceObj);
+  } else {
+    clearSelection();
+  }
+
   showToast(
     targetStatus === "wishlist"
-      ? `${draftPlace.name} impostato su Wishlist`
-      : `${draftPlace.name} impostato su Visitato`
+      ? `${draftPlace.name} aggiunto alla Wishlist`
+      : `${draftPlace.name} aggiunto ai Visitati`
   );
 }
 
 function openPlaceCallout(place) {
   const other = isViewingOtherUser();
+  const isUnsavedPin = Boolean(place.isUnsavedPin) && !other;
+
   activeCalloutPlaceId = place.id;
   activeDraftPlace = {
     ...place,
@@ -2749,7 +2736,11 @@ function openPlaceCallout(place) {
   subRow.className = "callout-sub-row";
   const badge = document.createElement("span");
   badge.className = "callout-badge";
-  badge.textContent = place.status === "wishlist" ? "Wishlist" : (place.type === "stato" ? "Stato visitato" : "Città visitata");
+  if (isUnsavedPin) {
+    badge.textContent = "Luogo sulla mappa";
+  } else {
+    badge.textContent = place.status === "wishlist" ? "Wishlist" : (place.type === "stato" ? "Stato visitato" : "Città visitata");
+  }
   subRow.appendChild(badge);
   if (place.countryName) {
     const sub = document.createElement("span");
@@ -2777,7 +2768,26 @@ function openPlaceCallout(place) {
   const desktopFields = document.createElement("div");
   desktopFields.className = "callout-desktop-fields";
 
-  if (!other) {
+  if (!other && isUnsavedPin) {
+    const statusRow = document.createElement("div");
+    statusRow.className = "callout-status-actions";
+
+    const visBtn = document.createElement("button");
+    visBtn.type = "button";
+    visBtn.className = "callout-mini-btn";
+    visBtn.textContent = "+ Aggiungi ai visitati";
+    visBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDraftPlace, "visited"));
+
+    const wishBtn = document.createElement("button");
+    wishBtn.type = "button";
+    wishBtn.className = "callout-mini-btn";
+    wishBtn.textContent = "+ Aggiungi alla wishlist";
+    wishBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDraftPlace, "wishlist"));
+
+    statusRow.appendChild(visBtn);
+    statusRow.appendChild(wishBtn);
+    desktopFields.appendChild(statusRow);
+  } else if (!other) {
     const dateHdr = document.createElement("div");
     dateHdr.className = "privacy-field-header";
     dateHdr.innerHTML = `<span class="callout-label">Periodo</span>`;
@@ -2925,6 +2935,8 @@ function clearSelection() {
 
 function openDetailPage(place) {
   const other = isViewingOtherUser();
+  const isUnsavedPin = Boolean(place.isUnsavedPin) && !other;
+
   activeDetailPlaceId = place.id;
   activeDetailDraft = {
     ...place,
@@ -2947,13 +2959,21 @@ function openDetailPage(place) {
   renderLockButton(detailNoteLockBtn, activeDetailDraft.privacy.notePrivate);
   renderLockButton(detailPhotosLockBtn, activeDetailDraft.privacy.photosPrivate);
 
+  const dateFieldRow = detailDateInput.closest(".detail-field-row") || detailDateInput.parentElement;
+  const noteFieldRow = detailNoteInput.closest(".detail-field-row") || detailNoteInput.parentElement;
+  const photosFieldRow = detailPhotosGrid.closest(".detail-field-row") || detailPhotosGrid.parentElement;
+
+  if (dateFieldRow) dateFieldRow.classList.toggle("hidden", isUnsavedPin);
+  if (noteFieldRow) noteFieldRow.classList.toggle("hidden", isUnsavedPin);
+  if (photosFieldRow) photosFieldRow.classList.toggle("hidden", isUnsavedPin);
+
   detailDateInput.readOnly = other;
   detailNoteInput.readOnly = other;
   detailDateLockBtn.disabled = other;
   detailNoteLockBtn.disabled = other;
   detailPhotosLockBtn.disabled = other;
-  detailPhotoUploadLabel.classList.toggle("hidden", other);
-  detailOwnerActions.classList.toggle("hidden", other);
+  detailPhotoUploadLabel.classList.toggle("hidden", other || isUnsavedPin);
+  detailOwnerActions.classList.toggle("hidden", other || isUnsavedPin);
   detailFriendActions.classList.toggle("hidden", !other);
 
   let ownerStatusBar = document.getElementById("detail-owner-status-bar");
@@ -2965,7 +2985,23 @@ function openDetailPage(place) {
   }
   ownerStatusBar.innerHTML = "";
   ownerStatusBar.classList.toggle("hidden", other);
-  if (!other) {
+
+  if (!other && isUnsavedPin) {
+    const visBtn = document.createElement("button");
+    visBtn.type = "button";
+    visBtn.className = "callout-mini-btn";
+    visBtn.textContent = "+ Aggiungi ai visitati";
+    visBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDetailDraft, "visited"));
+
+    const wishBtn = document.createElement("button");
+    wishBtn.type = "button";
+    wishBtn.className = "callout-mini-btn";
+    wishBtn.textContent = "+ Aggiungi alla wishlist";
+    wishBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDetailDraft, "wishlist"));
+
+    ownerStatusBar.appendChild(visBtn);
+    ownerStatusBar.appendChild(wishBtn);
+  } else if (!other) {
     const visBtn = document.createElement("button");
     visBtn.type = "button";
     visBtn.className = "callout-mini-btn";
@@ -3076,7 +3112,7 @@ function renderDetailPhotos() {
 
 detailPageForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!activeDetailDraft || isViewingOtherUser()) return;
+  if (!activeDetailDraft || isViewingOtherUser() || activeDetailDraft.isUnsavedPin) return;
   activeDetailDraft.date = detailDateInput.value.trim();
   activeDetailDraft.notes = detailNoteInput.value.trim();
   await persistPlaceChanges(activeDetailDraft);
