@@ -115,6 +115,7 @@ const authSubmitBtn = document.getElementById("auth-submit-btn");
 const authSwitchText = document.getElementById("auth-switch-text");
 const authSwitchBtn = document.getElementById("auth-switch-btn");
 const authError = document.getElementById("auth-error");
+const authForgotBtn = document.getElementById("auth-forgot-btn");
 
 const onboardingModal = document.getElementById("onboarding-modal");
 const onboardingForm = document.getElementById("onboarding-form");
@@ -1056,6 +1057,35 @@ authForm.addEventListener("submit", async (e) => {
     authError.classList.remove("hidden");
   } finally {
     authSubmitBtn.disabled = false;
+  }
+});
+
+authForgotBtn?.addEventListener("click", async () => {
+  authError.classList.add("hidden");
+  const email = authEmailInput.value.trim();
+
+  if (!email) {
+    authError.textContent = "Inserisci la tua email per ricevere il link di recupero password.";
+    authError.classList.remove("hidden");
+    authEmailInput.focus();
+    return;
+  }
+
+  authForgotBtn.disabled = true;
+  try {
+    await sendPasswordResetEmail(auth, email);
+    authError.textContent = `Email di recupero inviata a ${email}. Controlla anche nella cartella spam.`;
+    authError.classList.remove("hidden");
+  } catch (err) {
+    const code = err?.code || "";
+    let msg = "Impossibile inviare l'email di recupero password.";
+    if (code === "auth/invalid-email") msg = "Inserisci un'email valida.";
+    else if (code === "auth/user-not-found") msg = "Nessun account trovato con questa email.";
+    else if (code === "auth/network-request-failed") msg = "Errore di rete durante l'invio.";
+    authError.textContent = msg;
+    authError.classList.remove("hidden");
+  } finally {
+    authForgotBtn.disabled = false;
   }
 });
 
