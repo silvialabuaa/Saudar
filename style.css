@@ -2228,3 +2228,150 @@ html, body {
   color: #a1a1aa;
   font-weight: 500;
 }
+
+/* Barra di ricerca uniforme, percentuali stabili e rimozione lineette superflue */
+header .search-box,
+.topbar .search-box,
+.top-search,
+#search-input,
+#mobile-search-input {
+  width: 280px !important;
+  max-width: 280px !important;
+  flex: 0 0 280px !important;
+  box-sizing: border-box !important;
+}
+
+.topbar-left > :not(.brand):not(.search-box):not(.mobile-search-wrap),
+header .left > :not(.brand):not(.search-box):not(.mobile-search-wrap),
+.header-left > :not(.brand):not(.search-box):not(.mobile-search-wrap) {
+  display: none !important;
+}
+
+.stats-bar,
+.stats-row,
+.pie-stats,
+.pie-box,
+.pie-stat-item {
+  display: flex !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  overflow: visible !important;
+  flex: 0 0 auto !important;
+}
+
+#stat-percent,
+#wishlist-stat-percent,
+.stat-percent,
+.pie-percent {
+  display: inline-block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  min-width: max-content !important;
+  flex-shrink: 0 !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+}
+
+#wishlist-stat-countries {
+  display: block !important;
+  font-size: 12px;
+  font-weight: 600;
+  color: #047857;
+}
+
+/* Menu puntini sul feed e badge Modificato */
+.feed-entry-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.feed-entry-time,
+.feed-entry-edited {
+  font-size: 12px;
+  color: #a1a1aa;
+  font-weight: 500;
+}
+
+.feed-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.feed-dots-btn {
+  background: transparent;
+  border: none;
+  color: #71717a;
+  font-size: 14px;
+  letter-spacing: 1px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.feed-dots-btn:hover {
+  background: #f4f4f5;
+  color: #18181b;
+}
+
+.feed-menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: 26px;
+  min-width: 150px;
+  background: #ffffff;
+  border: 1px solid #e4e4e7;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 4px;
+  z-index: 800;
+  display: flex;
+  flex-direction: column;
+}
+
+.feed-menu-item {
+  background: transparent;
+  border: none;
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #18181b;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.feed-menu-item:hover {
+  background: #f4f4f5;
+}
+
+.feed-menu-item.is-danger {
+  color: #dc2626;
+}
+
+.feed-inline-editor {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f4f4f5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  #selection-callout,
+  .selection-callout {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 14px !important;
+    top: auto !important;
+    z-index: 9999 !important;
+    max-height: 45dvh !important;
+    overflow-y: auto !important;
+    margin: 0 !important;
+    transform: none !important;
+  }
+}

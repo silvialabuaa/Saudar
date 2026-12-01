@@ -327,13 +327,11 @@ map.createPane("labelsPane");
 map.getPane("labelsPane").style.zIndex = "620";
 map.getPane("labelsPane").style.pointerEvents = "none";
 
-// Base geografica chiara senza scritte
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
   attribution: "Esri",
   maxZoom: 16
 }).addTo(map);
 
-// Riferimento etichette (stati a zoom basso, città a zoom maggiore) sopra i poligoni degli stati
 L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
   pane: "labelsPane",
   maxZoom: 16,
@@ -394,6 +392,9 @@ let activeCalloutPlaceId = null;
 let activeDraftPlace = null;
 let activeDetailPlaceId = null;
 let activeDetailDraft = null;
+let activePostMenuId = null;
+let editingFeedEntry = null;
+let editingFeedPhotos = [];
 let searchTimeout = null;
 let exploreTimeout = null;
 let toastTimeout = null;
@@ -448,7 +449,8 @@ function normalizePlaceItem(raw, fallbackIndex = 0) {
     notes: p.notes || "",
     photos: Array.isArray(p.photos) ? p.photos : [],
     privacy: { datePrivate, notePrivate, photosPrivate },
-    createdAt: p.createdAt || Number(id) || 0
+    createdAt: p.createdAt || Number(id) || 0,
+    editedAt: p.editedAt || 0
   };
 }
 
@@ -462,7 +464,7 @@ function normalizeTop3(rawTop3, placesList) {
         if (found) {
           return { placeId: found.id, name: found.name, countryName: found.countryName || "" };
         }
-        return { placeId: entry, name: entry, countryName: "" };
+        return null;
       }
       if (typeof entry === "object" && entry.name) {
         return {
@@ -482,6 +484,11 @@ function extractProfileFromDoc(docSnap) {
   const normalizedPlaces = rawPlaces.map((item, idx) => normalizePlaceItem(item, idx));
   const avatar = d.avatarDataUrl || d.avatarData || "";
 
+  let resolvedTop3 = normalizeTop3(d.top3, normalizedPlaces);
+  if (Array.isArray(d.top3) && d.top3.length > 0 && typeof d.top3[0] === "object" && d.top3[0]?.name) {
+    resolvedTop3 = normalizeTop3(d.top3, normalizedPlaces);
+  }
+
   const profile = {
     username: d.username || "",
     profileName: d.profileName || "",
@@ -489,7 +496,7 @@ function extractProfileFromDoc(docSnap) {
     isPublic: Boolean(d.isPublic),
     bio: d.bio || "",
     avatarData: avatar,
-    top3: normalizeTop3(d.top3, normalizedPlaces),
+    top3: resolvedTop3,
     rawTop3: Array.isArray(d.top3) ? d.top3 : [],
     contentLocks: {
       notesPrivate: d.contentLocks?.notesPrivate ?? false,
@@ -523,7 +530,8 @@ async function savePlacesArrayToFirestore(nextPlaces) {
       notePrivate: Boolean(p.privacy?.notePrivate),
       photosPrivate: Boolean(p.privacy?.photosPrivate)
     },
-    createdAt: p.createdAt || Date.now()
+    createdAt: p.createdAt || Date.now(),
+    editedAt: p.editedAt || 0
   }));
 
   await setDoc(doc(db, "users", currentUser.uid), {
@@ -1199,6 +1207,10 @@ document.addEventListener("click", (e) => {
     desktopMenuDropdown.classList.add("hidden");
     btnDesktopMenuToggle?.setAttribute("aria-expanded", "false");
   }
+  if (activePostMenuId && !e.target.closest(".feed-menu-wrap")) {
+    activePostMenuId = null;
+    renderProfilePage();
+  }
 });
 
 btnAccountMobile.addEventListener("click", openAccountPage);
@@ -1235,6 +1247,7 @@ function setView(viewName, options = {}) {
   }
 
   currentView = viewName;
+  activePostMenuId = null;
   countriesRenderToken += 1;
   if (countriesGeoLayer) {
     map.removeLayer(countriesGeoLayer);
@@ -1388,7 +1401,8 @@ composerForm.addEventListener("submit", async (e) => {
       notePrivate: Boolean(composerDraft.notePrivate),
       photosPrivate: Boolean(composerDraft.photosPrivate)
     },
-    createdAt: Date.now()
+    createdAt: Date.now(),
+    editedAt: 0
   });
 
   closeComposerModal();
@@ -1708,6 +1722,7 @@ function renderProfilePage() {
     }
   }
 
+  // La Top 3 è sempre visibile per tutti anche se il profilo è privato
   const top3 = normalizeTop3(prof.rawTop3 || prof.top3, list);
   profileTop3List.innerHTML = "";
   for (let i = 0; i < 3; i++) {
@@ -1757,6 +1772,7 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
           photos: Array.isArray(p.photos) ? p.photos : [],
           privacy: p.privacy || { periodPrivate: false, notePrivate: false, photosPrivate: false },
           createdAt: p.createdAt || 0,
+          editedAt: p.editedAt || 0,
           fromPlace: true
         });
       }
@@ -1776,6 +1792,7 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
             photos: Array.isArray(p.photos) ? p.photos : [],
             privacy: p.privacy || { periodPrivate: false, notePrivate: false, photosPrivate: false },
             createdAt: p.createdAt || 0,
+            editedAt: p.editedAt || 0,
             fromPlace: true
           });
         }
@@ -1807,6 +1824,7 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
 
     const head = document.createElement("div");
     head.className = "feed-entry-head";
+
     const placeTitle = document.createElement("span");
     placeTitle.className = "feed-entry-place";
     placeTitle.textContent = entry.placeName
@@ -1830,6 +1848,58 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
       timeEl.className = "feed-entry-time";
       timeEl.textContent = relTime;
       metaRight.appendChild(timeEl);
+    }
+
+    if (entry.editedAt && entry.editedAt > 0) {
+      const edEl = document.createElement("span");
+      edEl.className = "feed-entry-edited";
+      edEl.textContent = "Modificato";
+      metaRight.appendChild(edEl);
+    }
+
+    if (!other && currentUser) {
+      const menuWrap = document.createElement("div");
+      menuWrap.className = "feed-menu-wrap";
+
+      const dotsBtn = document.createElement("button");
+      dotsBtn.type = "button";
+      dotsBtn.className = "feed-dots-btn";
+      dotsBtn.textContent = "•••";
+      dotsBtn.title = "Opzioni post";
+      dotsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        activePostMenuId = activePostMenuId === entry.id ? null : entry.id;
+        renderProfilePage();
+      });
+
+      const dropdown = document.createElement("div");
+      dropdown.className = `feed-menu-dropdown ${activePostMenuId === entry.id ? "" : "hidden"}`;
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "feed-menu-item";
+      editBtn.textContent = "Modifica post";
+      editBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        activePostMenuId = null;
+        openFeedEditModal(entry);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "feed-menu-item is-danger";
+      delBtn.textContent = "Elimina";
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        activePostMenuId = null;
+        await deleteFeedEntry(entry);
+      });
+
+      dropdown.appendChild(editBtn);
+      dropdown.appendChild(delBtn);
+      menuWrap.appendChild(dotsBtn);
+      menuWrap.appendChild(dropdown);
+      metaRight.appendChild(menuWrap);
     }
 
     if (metaRight.children.length > 0) {
@@ -1860,56 +1930,220 @@ function renderProfileFeed(feedItems, list, other, mapsAllowed) {
       card.appendChild(grid);
     }
 
-    if (!other && currentUser) {
-      const controls = document.createElement("div");
-      controls.className = "feed-entry-controls";
-
-      const updatePostLock = async (fieldKey, currentVal) => {
-        const nextVal = !currentVal;
-        const nextPriv = { ...priv, [fieldKey]: nextVal };
-        if (entry.fromPlace && entry.placeId) {
-          const updatedPlaces = places.map((pl) => pl.id === entry.placeId ? { ...pl, privacy: nextPriv } : pl);
-          await savePlacesArrayToFirestore(updatedPlaces);
-        } else {
-          await setDoc(doc(db, "users", currentUser.uid, "posts", entry.id), { privacy: nextPriv }, { merge: true });
-        }
-        showToast(nextVal ? "Impostato su Privato" : "Impostato su Pubblico");
-      };
-
-      if (entry.note) {
-        const nBtn = document.createElement("button");
-        nBtn.type = "button";
-        nBtn.className = "lock-toggle-btn";
-        renderLockButton(nBtn, Boolean(priv.notePrivate));
-        nBtn.addEventListener("click", () => updatePostLock("notePrivate", Boolean(priv.notePrivate)));
-        controls.appendChild(nBtn);
-      }
-
-      if (entry.period) {
-        const dBtn = document.createElement("button");
-        dBtn.type = "button";
-        dBtn.className = "lock-toggle-btn";
-        renderLockButton(dBtn, Boolean(priv.periodPrivate));
-        dBtn.addEventListener("click", () => updatePostLock("periodPrivate", Boolean(priv.periodPrivate)));
-        controls.appendChild(dBtn);
-      }
-
-      if (Array.isArray(entry.photos) && entry.photos.length > 0) {
-        const pBtn = document.createElement("button");
-        pBtn.type = "button";
-        pBtn.className = "lock-toggle-btn";
-        renderLockButton(pBtn, Boolean(priv.photosPrivate));
-        pBtn.addEventListener("click", () => updatePostLock("photosPrivate", Boolean(priv.photosPrivate)));
-        controls.appendChild(pBtn);
-      }
-
-      if (controls.children.length > 0) {
-        card.appendChild(controls);
-      }
+    if (!other && currentUser && editingFeedEntry?.id === entry.id) {
+      card.appendChild(buildInlineFeedEditor(entry));
     }
 
     profileFeedList.appendChild(card);
   });
+}
+
+function openFeedEditModal(entry) {
+  editingFeedEntry = {
+    ...entry,
+    period: entry.period || "",
+    note: entry.note || "",
+    privacy: {
+      periodPrivate: Boolean(entry.privacy?.periodPrivate),
+      notePrivate: Boolean(entry.privacy?.notePrivate),
+      photosPrivate: Boolean(entry.privacy?.photosPrivate)
+    }
+  };
+  editingFeedPhotos = Array.isArray(entry.photos) ? [...entry.photos] : [];
+  renderProfilePage();
+}
+
+function buildInlineFeedEditor(entry) {
+  const box = document.createElement("div");
+  box.className = "feed-inline-editor";
+
+  const perHdr = document.createElement("div");
+  perHdr.className = "privacy-field-header";
+  perHdr.innerHTML = `<span class="callout-label">Periodo</span>`;
+  const perLock = document.createElement("button");
+  perLock.type = "button";
+  perLock.className = "lock-toggle-btn";
+  renderLockButton(perLock, editingFeedEntry.privacy.periodPrivate);
+  perLock.addEventListener("click", () => {
+    editingFeedEntry.privacy.periodPrivate = !editingFeedEntry.privacy.periodPrivate;
+    renderLockButton(perLock, editingFeedEntry.privacy.periodPrivate);
+  });
+  perHdr.appendChild(perLock);
+
+  const perInp = document.createElement("input");
+  perInp.type = "text";
+  perInp.className = "callout-input";
+  perInp.value = editingFeedEntry.period;
+  perInp.placeholder = "Es. Estate 2025...";
+  perInp.addEventListener("input", () => { editingFeedEntry.period = perInp.value; });
+
+  const noteHdr = document.createElement("div");
+  noteHdr.className = "privacy-field-header";
+  noteHdr.innerHTML = `<span class="callout-label">Nota / Recensione</span>`;
+  const noteLock = document.createElement("button");
+  noteLock.type = "button";
+  noteLock.className = "lock-toggle-btn";
+  renderLockButton(noteLock, editingFeedEntry.privacy.notePrivate);
+  noteLock.addEventListener("click", () => {
+    editingFeedEntry.privacy.notePrivate = !editingFeedEntry.privacy.notePrivate;
+    renderLockButton(noteLock, editingFeedEntry.privacy.notePrivate);
+  });
+  noteHdr.appendChild(noteLock);
+
+  const noteArea = document.createElement("textarea");
+  noteArea.className = "callout-textarea";
+  noteArea.rows = 3;
+  noteArea.value = editingFeedEntry.note;
+  noteArea.placeholder = "Scrivi o modifica la nota...";
+  noteArea.addEventListener("input", () => { editingFeedEntry.note = noteArea.value; });
+
+  const photoHdr = document.createElement("div");
+  photoHdr.className = "privacy-field-header";
+  photoHdr.innerHTML = `<span class="callout-label">Foto</span>`;
+  const photoLock = document.createElement("button");
+  photoLock.type = "button";
+  photoLock.className = "lock-toggle-btn";
+  renderLockButton(photoLock, editingFeedEntry.privacy.photosPrivate);
+  photoLock.addEventListener("click", () => {
+    editingFeedEntry.privacy.photosPrivate = !editingFeedEntry.privacy.photosPrivate;
+    renderLockButton(photoLock, editingFeedEntry.privacy.photosPrivate);
+  });
+  photoHdr.appendChild(photoLock);
+
+  const photoGrid = document.createElement("div");
+  photoGrid.className = "place-photos-grid";
+  const redrawPhotos = () => {
+    photoGrid.innerHTML = "";
+    editingFeedPhotos.forEach((src, i) => {
+      const th = document.createElement("div");
+      th.className = "place-photo-thumb";
+      const im = document.createElement("img");
+      im.src = src;
+      im.alt = "Foto";
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "place-photo-remove";
+      rm.textContent = "✕";
+      rm.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        editingFeedPhotos.splice(i, 1);
+        redrawPhotos();
+      });
+      th.appendChild(im);
+      th.appendChild(rm);
+      photoGrid.appendChild(th);
+    });
+  };
+  redrawPhotos();
+
+  const fileInp = document.createElement("input");
+  fileInp.type = "file";
+  fileInp.accept = "image/*";
+  fileInp.multiple = true;
+  fileInp.addEventListener("change", async (ev) => {
+    const files = Array.from(ev.target.files || []);
+    for (const f of files) {
+      const comp = await compressImageFile(f);
+      if (comp) editingFeedPhotos.push(comp);
+    }
+    fileInp.value = "";
+    redrawPhotos();
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "callout-actions";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "plain-action-btn";
+  cancelBtn.textContent = "Annulla";
+  cancelBtn.addEventListener("click", () => {
+    editingFeedEntry = null;
+    editingFeedPhotos = [];
+    renderProfilePage();
+  });
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "callout-save is-pink";
+  saveBtn.textContent = "Salva modifiche";
+  saveBtn.addEventListener("click", async () => {
+    await saveEditedFeedEntry(entry, {
+      period: editingFeedEntry.period.trim(),
+      note: editingFeedEntry.note.trim(),
+      photos: [...editingFeedPhotos],
+      privacy: { ...editingFeedEntry.privacy }
+    });
+  });
+
+  actions.appendChild(cancelBtn);
+  actions.appendChild(saveBtn);
+
+  box.appendChild(perHdr);
+  box.appendChild(perInp);
+  box.appendChild(noteHdr);
+  box.appendChild(noteArea);
+  box.appendChild(photoHdr);
+  box.appendChild(photoGrid);
+  box.appendChild(fileInp);
+  box.appendChild(actions);
+
+  return box;
+}
+
+async function saveEditedFeedEntry(originalEntry, updatedFields) {
+  if (!currentUser) return;
+  const nowTs = Date.now();
+
+  if (originalEntry.fromPlace && originalEntry.placeId) {
+    const nextPlaces = places.map((pl) => {
+      if (pl.id !== originalEntry.placeId) return pl;
+      return {
+        ...pl,
+        date: updatedFields.period,
+        notes: updatedFields.note,
+        photos: updatedFields.photos,
+        privacy: updatedFields.privacy,
+        editedAt: nowTs
+      };
+    });
+    await savePlacesArrayToFirestore(nextPlaces);
+  } else {
+    if (!updatedFields.note && updatedFields.photos.length === 0) {
+      await deleteDoc(doc(db, "users", currentUser.uid, "posts", originalEntry.id));
+    } else {
+      await setDoc(doc(db, "users", currentUser.uid, "posts", originalEntry.id), {
+        period: updatedFields.period,
+        note: updatedFields.note,
+        photos: updatedFields.photos,
+        privacy: updatedFields.privacy,
+        editedAt: nowTs
+      }, { merge: true });
+    }
+  }
+
+  editingFeedEntry = null;
+  editingFeedPhotos = [];
+  showToast("Post aggiornato");
+}
+
+async function deleteFeedEntry(entry) {
+  if (!currentUser) return;
+  if (entry.fromPlace && entry.placeId) {
+    const nextPlaces = places.map((pl) => {
+      if (pl.id !== entry.placeId) return pl;
+      return {
+        ...pl,
+        notes: "",
+        photos: [],
+        editedAt: 0
+      };
+    });
+    await savePlacesArrayToFirestore(nextPlaces);
+  } else {
+    await deleteDoc(doc(db, "users", currentUser.uid, "posts", entry.id));
+  }
+  showToast("Post eliminato");
 }
 
 btnEditBio.addEventListener("click", () => {
@@ -1967,12 +2201,21 @@ profileTop3Form.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!currentUser) return;
   const chosenIds = [top3Slot1.value, top3Slot2.value, top3Slot3.value].filter(Boolean);
+  const fullTop3Entries = chosenIds
+    .map((id) => places.find((p) => p.id === id))
+    .filter(Boolean)
+    .map((p) => ({
+      placeId: p.id,
+      name: p.name,
+      countryName: p.countryName || ""
+    }));
+
   await setDoc(doc(db, "users", currentUser.uid), {
-    top3: chosenIds,
+    top3: fullTop3Entries,
     updatedAt: new Date().toISOString()
   }, { merge: true });
-  myProfile.rawTop3 = chosenIds;
-  myProfile.top3 = normalizeTop3(chosenIds, places);
+  myProfile.rawTop3 = fullTop3Entries;
+  myProfile.top3 = fullTop3Entries;
   profileTop3Form.classList.add("hidden");
   profileTop3List.classList.remove("hidden");
   btnEditTop3.classList.remove("hidden");
@@ -2154,34 +2397,46 @@ function renderStats() {
   pieSliceEl.setAttribute("stroke-dasharray", `${visitedDash} ${PIE_CIRCUMFERENCE}`);
   wishlistPieSliceEl.setAttribute("stroke-dasharray", `${wishlistDash} ${PIE_CIRCUMFERENCE}`);
 
+  const isCitiesTab = currentView === "cities";
   const isCountriesTab = currentView === "countries";
   const isWishlistTab = currentView === "wishlist";
 
-  if (isCountriesTab) {
+  // Sotto la percentuale visitati va sempre il numero di stati visitati; sotto la wishlist va sempre il numero di stati in wishlist
+  statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
+  wishlistStatCountriesEl.classList.remove("hidden");
+  wishlistStatCountriesEl.textContent = `${wishlistStates.length} / ${TOTAL_COUNTRIES} Stati`;
+
+  if (isWishlistTab) {
+    pieSliceEl.style.stroke = "#9ca3af";
+    statPercentEl.style.color = "#6b7280";
+    statCountriesEl.style.color = "#6b7280";
+    wishlistPieSliceEl.style.stroke = "#10b981";
+    wishlistStatPercentEl.style.color = "#047857";
+    wishlistStatCountriesEl.style.color = "#047857";
+    statPlacesEl.textContent = `${wishlistItemsCount} luoghi in wishlist`;
+    visitedPieBoxEl.classList.add("is-inactive");
+    wishlistPieBoxEl.classList.remove("is-inactive");
+  } else if (isCountriesTab) {
     pieSliceEl.style.stroke = "#f97316";
     statPercentEl.style.color = "#c2410c";
     statCountriesEl.style.color = "#c2410c";
-  } else {
-    pieSliceEl.style.stroke = "#e11d8a";
-    statPercentEl.style.color = "#18181b";
-    statCountriesEl.style.color = "#18181b";
-  }
-
-  visitedPieBoxEl.classList.toggle("is-inactive", isWishlistTab);
-  wishlistPieBoxEl.classList.toggle("is-inactive", !isWishlistTab);
-
-  if (isWishlistTab) {
-    statCountriesEl.textContent = `${wishlistStates.length} / ${TOTAL_COUNTRIES} Stati`;
-    statPlacesEl.textContent = `${wishlistItemsCount} luoghi in wishlist`;
-    wishlistStatCountriesEl.classList.add("hidden");
-  } else if (isCountriesTab) {
-    statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
+    wishlistPieSliceEl.style.stroke = "#10b981";
+    wishlistStatPercentEl.style.color = "#047857";
+    wishlistStatCountriesEl.style.color = "#047857";
     statPlacesEl.textContent = `${visitedStates.length} stati visitati`;
-    wishlistStatCountriesEl.classList.add("hidden");
+    visitedPieBoxEl.classList.remove("is-inactive");
+    wishlistPieBoxEl.classList.remove("is-inactive");
   } else {
-    statCountriesEl.textContent = `${visitedStates.length} / ${TOTAL_COUNTRIES} Stati`;
+    // Pagina Città: percentuale visitati in rosa (#e11d8a)
+    pieSliceEl.style.stroke = "#e11d8a";
+    statPercentEl.style.color = "#e11d8a";
+    statCountriesEl.style.color = "#be185d";
+    wishlistPieSliceEl.style.stroke = "#10b981";
+    wishlistStatPercentEl.style.color = "#047857";
+    wishlistStatCountriesEl.style.color = "#047857";
     statPlacesEl.textContent = `${visitedItemsCount} città visitate`;
-    wishlistStatCountriesEl.classList.add("hidden");
+    visitedPieBoxEl.classList.remove("is-inactive");
+    wishlistPieBoxEl.classList.remove("is-inactive");
   }
 }
 
@@ -2377,10 +2632,10 @@ function placeClickMarkerOnly(lat, lon) {
 }
 
 function getNominatimZoomForMapZoom(mapZoom) {
-  if (mapZoom <= 5) return 3;   // Solo Stato
-  if (mapZoom <= 8) return 8;   // Provincia / Regione + Stato
-  if (mapZoom <= 12) return 10; // Città / Comune + Stato
-  return 16;                    // Quartiere / Via / Dettaglio locale
+  if (mapZoom <= 5) return 3;
+  if (mapZoom <= 8) return 8;
+  if (mapZoom <= 12) return 10;
+  return 16;
 }
 
 async function identifyClickedLocation(lat, lon, mapZoom) {
@@ -2582,7 +2837,6 @@ async function renderCountriesLayer() {
   }
   markersLayer.clearLayers();
 
-  // Nella pagina delle città: SOLO i pallini rosa, nessuna evidenziazione degli stati
   if (activeViewAtStart === "cities") {
     renderMapMarkers();
     return;
@@ -3182,12 +3436,18 @@ async function persistPlaceChanges(draft) {
     if (pl.id !== draft.id) return pl;
     const hadContent = Boolean(pl.notes || (Array.isArray(pl.photos) && pl.photos.length > 0));
     const hasContentNow = Boolean(draft.notes || (Array.isArray(draft.photos) && draft.photos.length > 0));
+    const changedContent =
+      (pl.date || "") !== (draft.date || "") ||
+      (pl.notes || "") !== (draft.notes || "") ||
+      JSON.stringify(pl.photos || []) !== JSON.stringify(draft.photos || []);
+
     return {
       ...pl,
       date: draft.date || "",
       notes: draft.notes || "",
       photos: Array.isArray(draft.photos) ? draft.photos : [],
       createdAt: (!hadContent && hasContentNow) ? Date.now() : (pl.createdAt || Date.now()),
+      editedAt: (hadContent && changedContent) ? Date.now() : (pl.editedAt || 0),
       privacy: {
         datePrivate: Boolean(draft.privacy?.datePrivate),
         notePrivate: Boolean(draft.privacy?.notePrivate),
