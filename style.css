@@ -2459,3 +2459,27 @@ body,
     white-space: nowrap !important;
   }
 }
+
+/* Mostra le percentuali anche su desktop */
+@media (min-width: 769px) {
+  .sidebar .mobile-search-bar.mobile-only {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  .sidebar .mobile-search-bar .mobile-drawer-inline-btn,
+  .sidebar .mobile-search-bar .mobile-search-grow {
+    display: none !important;
+  }
+
+  .sidebar .mobile-search-bar .mobile-inline-stats {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+  }
+}
