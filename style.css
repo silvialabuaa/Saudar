@@ -2130,12 +2130,16 @@ html, body {
 }
 
 @media (max-width: 768px) {
-  .sidebar {
-    max-height: 46vh;
-    overflow-y: auto;
-  }
-
-  .map-container {
-    min-height: 54vh;
+  #selection-callout,
+  .selection-callout {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    top: auto !important;
+    z-index: 1200 !important;
+    max-height: 45vh !important;
+    overflow-y: auto !important;
+    margin: 0 !important;
   }
 }
