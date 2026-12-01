@@ -2152,7 +2152,7 @@ function guessCountryCodeFromName(countryName) {
   return mapCodes[clean] || "";
 }
 
-// --- Lista Laterale pulita, senza riquadri, con bandierina sempre accanto allo stato ---
+// --- Lista Laterale pulita, senza riquadri e senza date esposte ---
 listToggleBtn?.addEventListener("click", () => {
   if (!isMobileViewport()) return;
   mobileListExpanded = !mobileListExpanded;
@@ -2163,7 +2163,6 @@ listToggleBtn?.addEventListener("click", () => {
 
 function renderSidebarList() {
   const list = getEffectivePlaces();
-  const other = isViewingOtherUser();
   placesListEl.innerHTML = "";
 
   if (isMobileViewport()) {
@@ -2200,13 +2199,6 @@ function renderSidebarList() {
       span.textContent = p.name;
       titleRow.appendChild(span);
       info.appendChild(titleRow);
-
-      if (p.date && (!other || !p.privacy?.datePrivate)) {
-        const meta = document.createElement("span");
-        meta.className = "place-meta";
-        meta.textContent = p.date;
-        info.appendChild(meta);
-      }
 
       info.addEventListener("click", () => focusPlace(p));
       li.appendChild(info);
@@ -2293,24 +2285,8 @@ function renderSidebarList() {
       const info = document.createElement("div");
       info.className = "place-info";
       info.innerHTML = `<span>${escapeHtml(p.name)}</span>`;
-      if (p.date && (!other || !p.privacy?.datePrivate)) {
-        info.innerHTML += `<span class="place-meta">${escapeHtml(p.date)}</span>`;
-      }
       info.addEventListener("click", () => focusPlace(p));
       li.appendChild(info);
-
-      if (!other) {
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "delete-btn";
-        del.textContent = "✕";
-        del.title = "Elimina";
-        del.addEventListener("click", (e) => {
-          e.stopPropagation();
-          deletePlaceById(p.id);
-        });
-        li.appendChild(del);
-      }
 
       subList.appendChild(li);
     });
@@ -2614,8 +2590,9 @@ async function renderCountriesLayer() {
         const match = matchGeoFeatureToState(feature, targetStates);
         if (!match) {
           return {
-            color: "#cbd5e1",
-            weight: 0.6,
+            color: "transparent",
+            weight: 0,
+            opacity: 0,
             fillColor: "#ffffff",
             fillOpacity: 0
           };
@@ -2679,6 +2656,57 @@ async function renderCountriesLayer() {
 }
 
 // --- Callout & Pagina Dettaglio Luogo ---
+async function setPlaceStatusOrRemove(draftPlace, nextAction) {
+  if (!currentUser || isViewingOtherUser() || !draftPlace) return;
+
+  if (nextAction === "remove") {
+    const nextPlaces = places.filter((p) => p.id !== draftPlace.id);
+    await savePlacesArrayToFirestore(nextPlaces);
+    clearSelection();
+    closeDetailPage();
+    showToast(`${draftPlace.name} rimosso`);
+    return;
+  }
+
+  const targetStatus = nextAction === "wishlist" ? "wishlist" : "visited";
+  const existsInPlaces = places.some((p) => p.id === draftPlace.id);
+
+  let nextPlaces;
+  if (existsInPlaces) {
+    nextPlaces = places.map((p) =>
+      p.id === draftPlace.id
+        ? {
+            ...p,
+            status: targetStatus,
+            date: draftPlace.date ?? p.date ?? "",
+            notes: draftPlace.notes ?? p.notes ?? "",
+            photos: Array.isArray(draftPlace.photos) ? draftPlace.photos : p.photos,
+            privacy: draftPlace.privacy || p.privacy
+          }
+        : p
+    );
+  } else {
+    nextPlaces = [
+      ...places,
+      normalizePlaceItem({
+        ...draftPlace,
+        id: String(Date.now()),
+        status: targetStatus,
+        createdAt: Date.now()
+      })
+    ];
+  }
+
+  await savePlacesArrayToFirestore(nextPlaces);
+  clearSelection();
+  closeDetailPage();
+  showToast(
+    targetStatus === "wishlist"
+      ? `${draftPlace.name} impostato su Wishlist`
+      : `${draftPlace.name} impostato su Visitato`
+  );
+}
+
 function openPlaceCallout(place) {
   const other = isViewingOtherUser();
   activeCalloutPlaceId = place.id;
@@ -2793,6 +2821,32 @@ function openPlaceCallout(place) {
     desktopFields.appendChild(noteHdr);
     desktopFields.appendChild(noteArea);
 
+    const statusRow = document.createElement("div");
+    statusRow.className = "callout-status-actions";
+
+    const visBtn = document.createElement("button");
+    visBtn.type = "button";
+    visBtn.className = "callout-mini-btn";
+    visBtn.textContent = place.status !== "wishlist" ? "✓ Visitato" : "+ Visitati";
+    visBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDraftPlace, "visited"));
+
+    const wishBtn = document.createElement("button");
+    wishBtn.type = "button";
+    wishBtn.className = "callout-mini-btn";
+    wishBtn.textContent = place.status === "wishlist" ? "✓ Wishlist" : "+ Wishlist";
+    wishBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDraftPlace, "wishlist"));
+
+    const remBtn = document.createElement("button");
+    remBtn.type = "button";
+    remBtn.className = "callout-mini-btn is-danger";
+    remBtn.textContent = "Rimuovi";
+    remBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDraftPlace, "remove"));
+
+    statusRow.appendChild(visBtn);
+    statusRow.appendChild(wishBtn);
+    statusRow.appendChild(remBtn);
+    desktopFields.appendChild(statusRow);
+
     const actions = document.createElement("div");
     actions.className = "callout-actions";
 
@@ -2901,6 +2955,47 @@ function openDetailPage(place) {
   detailPhotoUploadLabel.classList.toggle("hidden", other);
   detailOwnerActions.classList.toggle("hidden", other);
   detailFriendActions.classList.toggle("hidden", !other);
+
+  let ownerStatusBar = document.getElementById("detail-owner-status-bar");
+  if (!ownerStatusBar) {
+    ownerStatusBar = document.createElement("div");
+    ownerStatusBar.id = "detail-owner-status-bar";
+    ownerStatusBar.className = "callout-status-actions";
+    detailOwnerActions.parentNode.insertBefore(ownerStatusBar, detailOwnerActions);
+  }
+  ownerStatusBar.innerHTML = "";
+  ownerStatusBar.classList.toggle("hidden", other);
+  if (!other) {
+    const visBtn = document.createElement("button");
+    visBtn.type = "button";
+    visBtn.className = "callout-mini-btn";
+    visBtn.textContent = activeDetailDraft.status !== "wishlist" ? "✓ Visitato" : "+ Visitati";
+    visBtn.addEventListener("click", () => {
+      activeDetailDraft.date = detailDateInput.value.trim();
+      activeDetailDraft.notes = detailNoteInput.value.trim();
+      setPlaceStatusOrRemove(activeDetailDraft, "visited");
+    });
+
+    const wishBtn = document.createElement("button");
+    wishBtn.type = "button";
+    wishBtn.className = "callout-mini-btn";
+    wishBtn.textContent = activeDetailDraft.status === "wishlist" ? "✓ Wishlist" : "+ Wishlist";
+    wishBtn.addEventListener("click", () => {
+      activeDetailDraft.date = detailDateInput.value.trim();
+      activeDetailDraft.notes = detailNoteInput.value.trim();
+      setPlaceStatusOrRemove(activeDetailDraft, "wishlist");
+    });
+
+    const remBtn = document.createElement("button");
+    remBtn.type = "button";
+    remBtn.className = "callout-mini-btn is-danger";
+    remBtn.textContent = "Rimuovi";
+    remBtn.addEventListener("click", () => setPlaceStatusOrRemove(activeDetailDraft, "remove"));
+
+    ownerStatusBar.appendChild(visBtn);
+    ownerStatusBar.appendChild(wishBtn);
+    ownerStatusBar.appendChild(remBtn);
+  }
 
   renderDetailPhotos();
   placeDetailPage.classList.remove("hidden");

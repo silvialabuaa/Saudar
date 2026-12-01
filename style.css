@@ -2100,3 +2100,42 @@ html, body {
 .leaflet-tile-pane {
   will-change: transform;
 }
+
+.callout-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.callout-mini-btn {
+  border: 1px solid #d4d4d8;
+  background: #fafafa;
+  color: #27272a;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.callout-mini-btn:hover {
+  background: #f4f4f5;
+}
+
+.callout-mini-btn.is-danger {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    max-height: 46vh;
+    overflow-y: auto;
+  }
+
+  .map-container {
+    min-height: 54vh;
+  }
+}
